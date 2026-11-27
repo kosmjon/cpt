@@ -1694,6 +1694,47 @@ saves A and the registers at 1691H–169AH and spins at 15DBH.
 32K block), for offline disassembly: `cpt-run --cpt-boot disk/cpt.img 80000000 - 40000
 disk/boot-mem.bin`.
 
+## The 8525 program disk **[CONFIRMED by running it; hardware readings HYPOTHESIS]**
+
+`8515 program disk (8515_prgdisk).imd` (ImageDisk, ripped 2016) converts with `tools/imd.py`
+to `disk/cpt8515.img` (`setup_disks.py` makes it). It is an 8" disk like the others: 77 tracks
+of 500 kbps FM, 16 × 256-byte sectors, the boot sector (track 1 sector 0) with a deleted-data
+mark. Its volume label reads `5621 8525 H2` (the 8100 disks: `5617 8100 H2`), and about 1,040
+of its 1,232 sectors differ from `cpt.img`. Documents: D, MID, OP.00.0–OP.02.0, TK, TP, WN.
+
+It now boots on the same hardware model as the 8100 disks and takes typing
+(`tests/cpt8525.rs`). Its monitor is the 8100's shifted up by about ECH bytes (the retrace
+handler is at 0E48H, not 0D5CH; RST 7 at 125BH), and it differs from the 8100 in these ways:
+
+- **The tick runs twice as fast.** It loads 8253 counter 1 with 8000 (the 8100: 16000), so
+  RST 5 comes every 8000 cycles. The software expects this: the tick handler (096CH on both)
+  has one byte different, `MVI A,01H` at 09A0H where the 8100 has `XRA A`, which makes its
+  periodic job run every 64 ticks instead of 32. The same flag changes how the drive poller
+  senses a disk (below), so it is a configuration byte for the drive hardware [HYPOTHESIS].
+- **The tick handler can run for 60,000 cycles.** It re-enables interrupts at once and polls
+  the drives (09FAH). For a drive whose head phase is unknown, 0C48H sends 5 steps to the
+  stepper (port 23H), waiting 1F4H × 24 cycles after each; later calls step the head out one
+  track per tick until the track-0 sensor (23H bit 2) is on. The handler acknowledges RST 5
+  (`OUT 00H` with 20H) only at its end. The emulator used to deliver the next tick anyway,
+  so the poller nested, each level leaving about 14H bytes on the stack, until the stack
+  overwrote the retrace handler and the next retrace ran into garbage. Now the 8253's
+  requests are held until acknowledged on 00H (`Pit8253::cpt`), which is most likely what
+  the acknowledge port is for. The 8100 disks run as before with it.
+- **"Disk in place" is port 23H bit 4.** With the flag set, the poller (0CAFH) reads bit 4 of
+  23H for the selected drive (set = no disk) instead of the FD1771's Not Ready (24H bit 7).
+  The emulator returned 0 there, "disk in place", while the controller said not ready, so
+  with drive 2 empty the system showed message 5.1, "THE DISK IS NOT IN PLACE.", as a
+  scrolling banner (AA20H, which shifts the row until its closing `]`), then set up its
+  editing screen anyway (E120H, which clears display memory and with it the `]`). The banner
+  then shifted all of memory. `CptFloppy` now sets 23H bit 4 when the selected drive is
+  empty, and the 8525 starts with drive 2 empty as the 8100 does.
+- It writes 00H to **port 35H** once in the loader (60CBH) and was seen reading **port 19H**
+  only after the old crash. Neither is modelled; nothing has shown they matter.
+
+Open: whether 23H bit 4 really is a disk sensor on the 8525 (a door switch, say) and what the
+8525 hardware is otherwise (its display and keyboard work as on the 8100 so far); ports 35H
+and 19H; the rest of the 8525's features.
+
 ## Next steps
 
 1. Finish the filesystem: what a directory leaf pointer points to (not the header block; see

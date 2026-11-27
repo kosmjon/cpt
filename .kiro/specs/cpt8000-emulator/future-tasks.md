@@ -1,5 +1,8 @@
 # Possible future tasks
 
+## Get more Program Disks
+ftp://ftp.dreesen.ch/CPT
+
 Ideas that have been assessed but not started. Bugs and small fixes are in `bugs.md`.
 
 ## "Try it now" on GitHub Pages

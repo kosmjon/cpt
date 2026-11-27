@@ -8,7 +8,8 @@
 //! | 18H  | 8257 mode set (also resets the low/high byte flip-flop)                            |
 //! | 22H  | drive select latch (bit 0 = drive) [VERIFY other bits]                            |
 //! | 23H  | out: 3-phase head stepper (bits 0-2, one-hot 1/2/4; 1->2->4 = step in); bit 3 ?   |
-//! |      | in : bit 1 = FD1771 interrupt request (operation done), bit 2 = head at track 0   |
+//! |      | in : bit 1 = FD1771 interrupt request (operation done), bit 2 = head at track 0,  |
+//! |      |      bit 4 = no disk in the selected drive (read by the 8525 software) [HYPOTHESIS]|
 //! | 24H  | WD FD1771: command (out) / status (in)                                             |
 //! | 25H  | FD1771 track register                                                             |
 //! | 26H  | FD1771 sector register                                                            |
@@ -275,7 +276,12 @@ impl Device for CptFloppy {
         match port {
             0x23 => {
                 let t0 = (self.head_track() == 0) as u8;
-                (self.intrq as u8) << 1 | t0 << 2
+                // Bit 4: no disk in the selected drive. The drive poller (0CAFH on the 8525
+                // program disk) senses "disk in place" here when its configuration byte says
+                // so (the 8525's does; the 8100's reads the FD1771's Not Ready instead).
+                // [HYPOTHESIS: inferred from that code, not seen on hardware.]
+                let empty = self.drives[self.drive()].is_none() as u8;
+                (self.intrq as u8) << 1 | t0 << 2 | empty << 4
             }
             0x24 => {
                 self.intrq = false; // reading status clears the interrupt request

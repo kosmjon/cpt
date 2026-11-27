@@ -1,0 +1,40 @@
+00
+01  I/O, Interrupts and Monitor
+02
+03
+04
+05  General Routines
+06
+07
+08
+09
+10  Control Page Printing
+11
+12  Filing system
+13
+14
+15
+16
+17
+18
+19  Print Queue
+20
+21
+22
+23
+24
+25
+26  Hypenation Table
+27
+...
+35  Word Processing
+...
+42  Messages
+43  Communications
+...
+49  Text Insertion
+
+...
+58  Screen Driver 
+...
+61  Keyboard (Driver?)

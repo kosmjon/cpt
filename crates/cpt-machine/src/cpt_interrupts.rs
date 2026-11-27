@@ -12,8 +12,9 @@
 //!   so the port clears the corresponding request. Interrupts are delivered as 8080 RST
 //!   instructions (the vectors at 0000H-0038H are 8 bytes apart).
 //!
-//! Requests here are edge-like, as elsewhere in the emulator: a request is taken when the CPU
-//! accepts it. The acknowledge writes are recorded but have no further effect.
+//! A request is taken when the CPU accepts it. The 8253's requests are then held until the
+//! handler acknowledges on 00H (see [`Pit8253::cpt`]); other sources' acknowledges are only
+//! recorded (the 8251 transmitter has its own hold-off).
 
 use crate::device::Device;
 use std::any::Any;
@@ -40,6 +41,8 @@ struct Counter {
     /// RST vector raised on each output pulse, if wired.
     vector: Option<u8>,
     pending: bool,
+    /// Delivered and not yet acknowledged on the acknowledge port: no new request is taken.
+    in_service: bool,
 }
 
 /// An Intel 8253 with three counters clocked from the CPU clock (input divided by `prescale`).
@@ -59,6 +62,9 @@ pub struct Pit8253 {
     /// Speaker changes not yet taken, as (cycle, count): the speaker plays a square wave of
     /// 2 MHz / count from that cycle on, or is silent if count is 0.
     pub speaker: Vec<(u64, u32)>,
+    /// The interrupt acknowledge port, if the counters' requests are held off until their
+    /// handler acknowledges (see [`Pit8253::cpt`]).
+    ack_port: Option<u8>,
 }
 
 /// The 8253's input clock (Hz): the CPU's 2 MHz (counter 1's 16000 gives the 125 Hz tick).
@@ -73,7 +79,7 @@ impl Pit8253 {
             c.rl = 3;
         }
         Pit8253 { base, ports: [base, base + 1, base + 2, base + 3], counters, prescale: 1, sub: 0,
-                  pulses: [0; 3], cycle: 0, tone: None, speaker: Vec::new() }
+                  pulses: [0; 3], cycle: 0, tone: None, speaker: Vec::new(), ack_port: None }
     }
 
     /// Take the speaker changes since the last call.
@@ -98,9 +104,16 @@ impl Pit8253 {
         }
     }
 
-    /// The CPT wiring (guessed): counter 1 -> RST 5, counter 2 -> RST 7, at 1CH.
+    /// The CPT wiring (guessed): counter 1 -> RST 5, counter 2 -> RST 7, at 1CH. A delivered
+    /// request is held until its handler writes its bit to the acknowledge port 00H (RST 5
+    /// writes 20H, RST 7 80H); a pulse meanwhile stays latched. [HYPOTHESIS, from the 8525
+    /// program disk: its RST 5 handler re-enables interrupts at once and can run for 60,000
+    /// cycles (the 5-step head sync at 0C48H) against a tick every 8000; it only works if a
+    /// tick cannot re-enter the handler before the acknowledge at its end.]
     pub fn cpt() -> Self {
-        Pit8253::new(0x1C, [None, Some(5), Some(7)])
+        let mut p = Pit8253::new(0x1C, [None, Some(5), Some(7)]);
+        p.ack_port = Some(0x00);
+        p
     }
 
     /// The current reload value of counter `n` (0 if never programmed).
@@ -208,15 +221,30 @@ impl Device for Pit8253 {
         // Higher RST numbers first.
         let mut best: Option<usize> = None;
         for (i, c) in self.counters.iter().enumerate() {
-            if c.pending {
+            if c.pending && !c.in_service {
                 if best.map_or(true, |b| c.vector > self.counters[b].vector) {
                     best = Some(i);
                 }
             }
         }
         let i = best?;
-        self.counters[i].pending = false;
-        self.counters[i].vector
+        let c = &mut self.counters[i];
+        c.pending = false;
+        c.in_service = self.ack_port.is_some();
+        c.vector
+    }
+
+    fn observe_out(&mut self, port: u8, val: u8) {
+        if Some(port) != self.ack_port {
+            return;
+        }
+        for c in &mut self.counters {
+            if let Some(v) = c.vector {
+                if val & (1 << v) != 0 {
+                    c.in_service = false;
+                }
+            }
+        }
     }
 
     fn as_any_mut(&mut self) -> &mut dyn Any {

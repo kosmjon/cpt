@@ -99,3 +99,22 @@ fn counter_0_in_mode_3_is_the_speaker() {
     program(&mut p, 2, 20000);
     assert!(p.speaker.is_empty());
 }
+
+/// A delivered request is held until its handler acknowledges on 00H; a pulse meanwhile stays
+/// latched and is delivered after the acknowledge. Other bits do not release it.
+#[test]
+fn a_counter_is_not_redelivered_until_acknowledged() {
+    let mut p = Pit8253::cpt();
+    program(&mut p, 1, 100); // -> RST 5
+    p.tick(100);
+    assert_eq!(p.take_irq(), Some(5));
+    p.tick(300); // more pulses while the handler runs
+    assert_eq!(p.take_irq(), None, "in service: not taken again");
+    p.observe_out(0x00, 0x80); // RST 7's acknowledge
+    assert_eq!(p.take_irq(), None, "another source's acknowledge does not release it");
+    p.observe_out(0x01, 0x20); // not the acknowledge port
+    assert_eq!(p.take_irq(), None);
+    p.observe_out(0x00, 0x20);
+    assert_eq!(p.take_irq(), Some(5), "the latched pulse after the acknowledge");
+    assert_eq!(p.take_irq(), None);
+}

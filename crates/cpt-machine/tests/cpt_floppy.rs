@@ -198,3 +198,15 @@ fn not_ready_follows_the_selected_drive() {
         assert_eq!(not_ready, !ready, "drive {}", drive);
     }
 }
+
+/// Port 23H bit 4 is set when the selected drive has no disk (the 8525's drive poller senses
+/// "disk in place" there).
+#[test]
+fn port_23_bit_4_reports_an_empty_drive() {
+    let mut f = CptFloppy::new();
+    f.mount(0, marked_image());
+    f.io_out(0x22, 0);
+    assert_eq!(f.io_in(0x23) & 0x10, 0, "drive 1 has a disk");
+    f.io_out(0x22, 1);
+    assert_eq!(f.io_in(0x23) & 0x10, 0x10, "drive 2 is empty");
+}
