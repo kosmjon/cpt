@@ -55,6 +55,55 @@ pub fn assemble_source(file: &str, src: &str) -> AssembleOutput {
     AssembleOutput { assembly, diags }
 }
 
+/// Result of a multi-file assembly: the image (if successful) and each file's diagnostics,
+/// followed by the link step's (named `<link>`).
+pub struct MultiAssembleOutput {
+    pub assembly: Option<Assembly>,
+    pub diags: Vec<Diagnostics>,
+}
+
+/// Assemble several files into one image, in the order given. Equates (`NAME==value`,
+/// `NAME EQU value`) are shared by all files, so a file of equates can be listed first like
+/// an include. Labels are local to their file (its name, without directory or extension, is
+/// the scope); files reach each other through `ENTRY('name')` and `CALL('name')`.
+pub fn assemble_files(files: &[(String, String)]) -> MultiAssembleOutput {
+    let mut all = Vec::new();
+    // Pass 1: the equates of every file.
+    let mut equates = std::collections::HashMap::new();
+    for (name, src) in files {
+        let mut d = Diagnostics::new(name);
+        let mut lx = Lexer::new(&mut d).with_equates(equates.clone());
+        lx.collect(src);
+        equates = lx.equates().clone();
+        all.push(d);
+    }
+    // Pass 2: tokenize and parse each file with all of them.
+    let mut programs = Vec::new();
+    for (i, (_, src)) in files.iter().enumerate() {
+        let tokens = Lexer::new(&mut all[i]).with_equates(equates.clone()).tokenize_collected(src);
+        programs.push(Parser::new(tokens, &mut all[i]).parse_program());
+    }
+    let mut link = Diagnostics::new("<link>");
+    let assembly = if all.iter().any(|d| d.has_errors()) {
+        None
+    } else {
+        let scopes: Vec<String> = files
+            .iter()
+            .map(|(name, _)| {
+                std::path::Path::new(name)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_else(|| name.clone())
+            })
+            .collect();
+        let modules: Vec<(&str, &Program)> =
+            scopes.iter().map(String::as_str).zip(programs.iter()).collect();
+        codegen::assemble_modules(&modules, &mut link)
+    };
+    all.push(link);
+    MultiAssembleOutput { assembly, diags: all }
+}
+
 /// Result of transpilation: standard 8080 assembly text (if parsing succeeded) + diagnostics.
 pub struct TranspileOutput {
     pub asm: Option<String>,

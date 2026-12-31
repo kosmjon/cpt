@@ -134,8 +134,10 @@ which will execute the code this tool produces.
   - `A=B? ( ... )` — a **structured conditional block**. The condition is evaluated;
     if false the generated code jumps over the parenthesized instruction block.
     Example: `A=B? (D:B  E:C)` executes the two moves only when A equals B. **[CONFIRMED]**
-- There is **no `;`** in the language; every separator that looks like `;` in the scan
-  is actually `:`. **[CONFIRMED]**
+- In the instruction *scan*, every separator that looks like `;` is actually `:`.
+  **[CONFIRMED]** But a real listing page (`mol80_0001.pdf`) ends each line's statements with
+  `;`, and the comment follows it (`A:SAMT(H*)<L>;   Save the move amount.`). **[CONFIRMED
+  from the listing]** See "Forms from the real listing page" below.
 - Numeric literals exist in **binary, hexadecimal, and decimal**. Radix markers TBD. **[VERIFY]**
 - Source is **column-oriented** with fixed fields on a line: **columns 1–10 = label field**
   (a label does **not** end with a colon; this makes `:` unambiguously the assign operator),
@@ -153,6 +155,55 @@ which will execute the code this tool produces.
 - "Segment" (e.g. Segment 12 = B-tree disk filing system) was an **organizing construct
   of the CPT software library**, not a MOL80 language keyword. The assembler does not need
   a built-in segment/link model for v1. **[CONFIRMED]**
+
+## Forms from the real listing page and the user's notes (implemented)
+
+`mol80_0001.pdf` is one page of a real MOL80 listing (a communications routine,
+`ENTRY('CM TYPING LINE')`). With `notes.md` it shows forms the assembler now accepts. All
+earlier sources assemble to the same bytes as before. `mt/` (the CPT's Multitasking Monitor,
+re-created) uses them, and `tests/listing_dialect.rs` tests them.
+
+- **Lines.** A label is the word starting in column 1 (any length, ended by a blank). Several
+  statements share a line, separated by blanks: `2:A CALL('DSS SCROLL');`. The first `;`
+  outside quotes ends the statements; the rest of the line is the comment. **[CONFIRMED from
+  the listing]** By convention **[CONFIRMED by the user]**: statements begin in column 8 and
+  end before column 39 (a label too long for that goes on a line by itself); comments begin in
+  column 39 and code and comments end by column 75 (`*` lines by 80); `RTN` is usually on a
+  line by itself. A comment that doesn't fit continues on lines with nothing before column 39,
+  which the assembler treats as comment lines. Because statements contain no blanks, a blank before `/` starts a jump
+  (`0:H /MRTN`); `DE:HL/HL:DE` with no blank is still the exchange.
+- **Push and pop lists**, in the order written: `A,BC,DE,HL:STK;` `STK:HL,DE,BC,A;`
+  **[CONFIRMED from the listing]**
+- **External names**: `ENTRY('name')` defines one at the next instruction; `CALL('name')`
+  calls it. **[CONFIRMED from the listing]** `/('name')` makes a jump-table slot, and a
+  `CALL('name')` goes through the slot when one exists, as CPT code calls 0058H rather than
+  11B4H. **[our convention]**
+- **Comparisons**: `A/=x?` (JNZ after CPI/CMP) **[CONFIRMED from the listing]**; `A<x?` and
+  `A>=x?` (JC/JNC) **[our convention]**. Each takes `/target`, `RTN` or `CALL(...)`.
+  `A>1?` (on the listing) is not supported: its encoding is unknown.
+- **Equates**: `NAME==value;`, used as `"NAME"` (`"WAIT":A` on the listing); the value may be
+  `"OTHER"`, `'c'` or a quoted `+`/`-` expression. A `==` name may be a keyword (`WAIT`),
+  since it is used in quotes. **[from notes.md]** Numbers `16.H` and `1010.B`. **[from
+  notes.md]**
+- **`TITLE('name')`** (no code) and **`ENTRY(n)`**, n = 0–7, an interrupt handler: the
+  assembler puts `JMP handler` at 8n. **[form from notes.md; filling the vector is our
+  assumption]**
+- **`rp+n:rp`** for n INX (`DE+2:DE`, from notes.md); `rp-n:rp` for n DCX.
+- **`'c'`** as a character constant. **[from notes.md]**
+- **Our conventions** for things neither source shows: `(NAME)` is the memory at a label or
+  equate (LDA/STA/LHLD/SHLD; a bare label is its address, LXI, as on the listing);
+  `LABEL±n:rp` is LXI with an offset; `BYTE(...)`, `WORD(...)`, `LOCATION(addr)` (a forward
+  ORG; `notes.md` mentions LOCATION statements without their form).
+- **Fields**: `A:(HL+3)<L>` is `3:L` then `A:(HL)` (the using form above). Without a using
+  register, `(HL+n):r` / `r:(HL+n)` calls the CPT run-time's field routine for r (0070H–00A9H)
+  followed by the byte n, as the CPT code does. **[HYPOTHESIS about how MOL80 compiled it]**
+  The named-field form on the listing, `SAMT(H*)<L>`, is not supported.
+- **Several files**: `mol80asm [--bin out] [--compare image] [--entries] a.mol b.mol ...`
+  assembles them into one image. Labels are local to their file; equates are shared, so a
+  file of equates listed first works like an include. `--compare` checks every assembled byte
+  (not ORG/DS fill) against a memory image.
+- `A=0?` still assembles as CPI 0 (as before, so the CP/M BIOS keeps its bytes). CPT code
+  tests A with ORA A, written `0:FC<F> FZ=1?`. How MOL80 compiled `A=0?` is **[VERIFY]**.
 
 ## Open items to resolve against the official manual / real source [VERIFY]
 

@@ -1,8 +1,10 @@
 # 8080 Multitasking Monitor Notes
 
+NOTE: this doc was created before the real CPT Program Disk was found and analyzed. The notes here are general and do not reflect how CPT did it. program-disk.md in same folder as a more accurate description of actual CPT code.
+
 ## 1. Task Control Block (TCB) & Quanta Units
 
-In an **Intel 8080 multitasking monitor** (a primitive real-time operating system or kernel), the **Task Control Block (TCB)** and **Quanta Units** are core mechanisms used to manage and schedule concurrent processes. 
+In an **Intel 8080 multitasking monitor** (a primitive real-time operating system or kernel), the **Task Control Block (TCB)** and **Quanta Units** are core mechanisms used to manage and schedule concurrent processes.
 
 ### Task Control Block (TCB)
 The TCB is a dedicated structure in memory (RAM) that holds the execution state of a specific task when it is not actively running. Because the 8080 has a limited register set, the TCB must efficiently capture the entire state of the CPU.
@@ -15,10 +17,10 @@ A typical 8080 TCB occupies a few consecutive bytes of RAM and contains:
 * **Saved Registers (Optional in TCB itself):** The 8080 registers (`A`, `Flags/PSW`, `B`, `C`, `D`, `E`, `H`, `L`) are usually **pushed onto the task's individual stack** during a context switch rather than stored in the TCB block directly. The TCB then just saves the Stack Pointer.
 
 ### Quanta Units (Time Slicing)
-A **quantum** (plural *quanta*) is the fixed amount of CPU time allocated to a task before the monitor preempts it to let another task run. 
+A **quantum** (plural *quanta*) is the fixed amount of CPU time allocated to a task before the monitor preempts it to let another task run.
 
 * **The Hardware Clock:** An external hardware timer (like an Intel 8253/8254 PIT) is configured to trigger an interrupt (usually `RST` instructions or a vector interrupt) at a regular interval (e.g., every 10 milliseconds). Each interrupt is a "tick."
-* **Quanta Management:** Each task is assigned a specific number of "quanta units" (ticks). A dedicated down-counter in the active task's TCB or a global monitor variable is decremented on every clock tick. 
+* **Quanta Management:** Each task is assigned a specific number of "quanta units" (ticks). A dedicated down-counter in the active task's TCB or a global monitor variable is decremented on every clock tick.
 * **Preemption:** When the countdown reaches zero, the task's quantum has expired. The monitor forces a context switch.
 
 ### The Multitasking Execution Loop
@@ -77,7 +79,7 @@ ACQUIRE:
 SIGNAL_SEM:
     DI                  ; Disable interrupts for atomic update
     MOV A, M            ; Get current state (usually 0)
-    
+
     CALL CHECK_WAIT_QUEUE
     JZ  NO_WAITERS      ; If zero tasks are waiting, just unlock it
 
@@ -103,7 +105,7 @@ When a task blocks on a semaphore, the monitor updates the **Task Control Blocks
 
 ## 3. Dynamic Task Creation & Stack Priming
 
-Adding a new task to the system happens during initialization or dynamically at runtime via a system call (often called `SPAWN`, `FORK`, or `CREATE_TASK`). 
+Adding a new task to the system happens during initialization or dynamically at runtime via a system call (often called `SPAWN`, `FORK`, or `CREATE_TASK`).
 
 To add a task, the monitor must **allocate and format a new TCB**, **initialize a private stack space**, and **link the TCB into the active scheduler loop**.
 
@@ -135,7 +137,7 @@ The monitor fills the newly created TCB fields with initial parameters:
 
 SYS_CREATE_TASK:
     DI                  ; CRITICAL: Disable interrupts during list mutation
-    
+
     LXI H, TCB_HEAD     ; HL points to the global head pointer variable
     MOV E, M            ; Load low byte of current head into E
     INX H
@@ -146,7 +148,7 @@ SYS_CREATE_TASK:
     INX B
     MOV A, B            ; Move new TCB high byte to A
     STAX B              ; Store it into new TCB's next-pointer (high)
-    DCX B               
+    DCX B
 
     LXI H, TCB_HEAD     ; Point back to global head variable
     MOV M, C            ; Store new TCB low byte
@@ -161,7 +163,7 @@ SYS_CREATE_TASK:
 
 ## 4. Automatic Task Destruction on `RET`
 
-To make a task automatically remove itself upon executing its final `RET`, the monitor can **prime the stack with a "Cleanup Return Address"** during the task's creation phase. 
+To make a task automatically remove itself upon executing its final `RET`, the monitor can **prime the stack with a "Cleanup Return Address"** during the task's creation phase.
 
 ### The Stack Priming Trick
 Instead of leaving the stack blank beneath the task's starting address, you push the address of a specialized monitor function (`SYS_EXIT`) onto the stack *first*.
@@ -181,13 +183,13 @@ Instead of leaving the stack blank beneath the task's starting address, you push
 
 SYS_EXIT:
     DI                  ; CRITICAL: Disable interrupts during list mutation
-    
+
     LXI H, CURRENT_TCB  ; Pointer to the active task's TCB address
     MOV E, M
     INX H
     MOV D, M            ; DE now holds the address of the exiting TCB
 
     CALL SYS_UNLINK_TCB ; Unlink the TCB from the Ready Queue
-    
+
     JMP SCHEDULER       ; Jump straight to scheduler to pick the next task
 ```

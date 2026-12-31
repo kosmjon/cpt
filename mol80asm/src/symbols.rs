@@ -44,6 +44,11 @@ impl SymbolTable {
         self.map.get(name).copied()
     }
 
+    /// Every defined label and its address (in no particular order).
+    pub fn iter(&self) -> impl Iterator<Item = (&String, u16)> {
+        self.map.iter().map(|(k, v)| (k, *v))
+    }
+
     /// Allocate a fresh internal label name that cannot collide with user identifiers.
     ///
     /// User labels come from the label field (identifier characters only). Internal labels use

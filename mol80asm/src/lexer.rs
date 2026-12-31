@@ -1,14 +1,13 @@
 //! Column-aware lexer for MOL80.
 //!
-//! MOL80 source is column-oriented with three zones per line:
+//! MOL80 source has three zones per line, as on the real listing page (`mol80_0001.pdf`):
 //! ```text
-//! col: 1        LABEL_WIDTH            COMMENT_COL                  EOL
-//!      |--------|----------------------|------------------------------|
-//!      label        instruction field       inline comment (no delimiter)
+//! MSCRL   SCURSL:A:B 0:A 1:C;           Move the cursor to position one
+//! label   statements, blank-separated;  comment (after the first `;`)
 //! ```
-//! A label occupies the first `LABEL_WIDTH` columns and does NOT end with a colon, which
-//! leaves `:` unambiguous as the assign operator. The comment field is identified purely by
-//! column position (no delimiter character).
+//! A label is the word starting in column 1; it does NOT end with a colon, which leaves `:`
+//! unambiguous as the assign operator. A line without `;` has no comment field (unless it
+//! reaches `COMMENT_COL`). A line whose first non-blank character is `*` is a comment.
 //!
 //! Several lexical details are still unverified against the official manual; each is isolated
 //! behind a single constant/function so a confirmed value is a one-line change:
@@ -21,10 +20,6 @@
 use crate::diag::Diagnostics;
 use crate::token::{FlagKind, Reg, Span, Token, TokenKind};
 use std::collections::HashMap;
-
-/// Width of the leading label field (columns 1..=LABEL_WIDTH). A non-blank first column
-/// marks a label. [CONFIRMED: labels live in the first ~10 chars, no trailing colon.]
-pub const LABEL_WIDTH: usize = 10;
 
 /// Column (1-based) at which a column-based inline comment field begins — everything from here
 /// to end of line would be treated as a comment with no delimiter.
@@ -56,7 +51,27 @@ impl<'a> Lexer<'a> {
     pub fn tokenize(&mut self, src: &str) -> Vec<Token> {
         // Pre-pass: gather every `NAME EQU value` so uses can appear before the definition.
         self.collect_equates(src);
+        self.tokenize_collected(src)
+    }
 
+    /// Collect the equates of `src` (for assembling several files that share equates).
+    pub fn collect(&mut self, src: &str) {
+        self.collect_equates(src);
+    }
+
+    /// The equates collected so far.
+    pub fn equates(&self) -> &HashMap<String, (i64, bool)> {
+        &self.equates
+    }
+
+    /// Use equates collected elsewhere (e.g. from every file of a multi-file assembly).
+    pub fn with_equates(mut self, equates: HashMap<String, (i64, bool)>) -> Self {
+        self.equates = equates;
+        self
+    }
+
+    /// Tokenize without collecting equates first (they were provided by `with_equates`).
+    pub fn tokenize_collected(&mut self, src: &str) -> Vec<Token> {
         let mut tokens = Vec::new();
         for (idx, raw_line) in src.lines().enumerate() {
             let line_no = (idx + 1) as u32;
@@ -83,6 +98,9 @@ impl<'a> Lexer<'a> {
                 return;
             }
         }
+        if is_comment_continuation(&chars) {
+            return;
+        }
 
         // `NAME EQU value` defines a constant (handled entirely in the pre-pass). It produces no
         // tokens: it is not an address label and emits no bytes.
@@ -90,10 +108,22 @@ impl<'a> Lexer<'a> {
             return;
         }
 
-        // --- Zone 1: label field (columns 1..=LABEL_WIDTH) ---
+        // The statements end at the first `;` outside quotes: the rest of the line is the
+        // comment, as on the real listings (`A:SAMT(H*)<L>;   Save the move amount.`).
+        let stmt_end = statement_end(&chars).min(COMMENT_COL - 1);
+
+        // `NAME==value;` is a MOL80 equate (also handled in the pre-pass).
+        if split_double_equ(&chars[..stmt_end]).is_some() {
+            return;
+        }
+
+        // --- Zone 1: the label, a word starting in column 1 and ended by a blank ---
+        let mut label_end = 0;
         if !chars.is_empty() && !chars[0].is_whitespace() {
-            let end = LABEL_WIDTH.min(chars.len());
-            let label: String = chars[..end].iter().collect::<String>().trim_end().to_string();
+            while label_end < stmt_end && !chars[label_end].is_whitespace() {
+                label_end += 1;
+            }
+            let label: String = chars[..label_end].iter().collect();
             if !label.is_empty() {
                 if self.equates.contains_key(&label) {
                     self.diags.push(crate::diag::Diagnostic::error(
@@ -108,12 +138,9 @@ impl<'a> Lexer<'a> {
             }
         }
 
-        // --- Zone 3 boundary: strip the inline comment field (column >= COMMENT_COL) ---
-        // Columns are 1-based, so the comment starts at index COMMENT_COL-1.
-        let instr_end = (COMMENT_COL - 1).min(chars.len());
-
-        // --- Zone 2: instruction field (after the label field, up to the comment column) ---
-        let instr_start = LABEL_WIDTH.min(instr_end);
+        // --- Zone 2: the statements, after the label, up to `;` (or the comment column) ---
+        let instr_end = stmt_end.min(chars.len());
+        let instr_start = label_end.min(instr_end);
         self.tokenize_instruction(&chars, instr_start, instr_end, line_no, out);
     }
 
@@ -143,14 +170,50 @@ impl<'a> Lexer<'a> {
                 }
                 let s: String = chars[i + 1..j.min(end)].iter().collect();
                 if j < end && chars[j] == '"' {
-                    out.push(Token::new(
-                        TokenKind::Str(s),
-                        Span::new(line_no, col, (j - i + 1) as u32),
-                    ));
+                    // `"NAME"` is a reference to a `NAME==value` equate (as in `"WAIT":A`);
+                    // any other double-quoted text is a string for DB.
+                    let kind = match self.equates.get(&s) {
+                        Some(&(v, false)) => TokenKind::Num(v),
+                        Some(&(v, true)) => TokenKind::Var(v),
+                        None => TokenKind::Str(s),
+                    };
+                    out.push(Token::new(kind, Span::new(line_no, col, (j - i + 1) as u32)));
                     i = j + 1;
                 } else {
                     self.diags.push(crate::diag::Diagnostic::error(
                         "unterminated string literal",
+                        Span::new(line_no, col, (end - i) as u32),
+                    ));
+                    i = end;
+                }
+                continue;
+            }
+
+            // Single-quoted literal: an external name (`CALL('MTALERT')`) or a character
+            // constant. A doubled quote inside stands for one quote ('string''s').
+            if c == '\'' {
+                let mut s = String::new();
+                let mut j = i + 1;
+                let mut closed = false;
+                while j < end {
+                    if chars[j] == '\'' {
+                        if j + 1 < end && chars[j + 1] == '\'' {
+                            s.push('\'');
+                            j += 2;
+                            continue;
+                        }
+                        closed = true;
+                        break;
+                    }
+                    s.push(chars[j]);
+                    j += 1;
+                }
+                if closed {
+                    out.push(Token::new(TokenKind::Ext(s), Span::new(line_no, col, (j - i + 1) as u32)));
+                    i = j + 1;
+                } else {
+                    self.diags.push(crate::diag::Diagnostic::error(
+                        "unterminated quoted name",
                         Span::new(line_no, col, (end - i) as u32),
                     ));
                     i = end;
@@ -196,6 +259,7 @@ impl<'a> Lexer<'a> {
 
                 // A bare identifier that names an EQU constant becomes its numeric value.
                 let kind = match classify_word(&word) {
+                    TokenKind::Ident(name) if is_reserved_word(&name) => TokenKind::Ident(name),
                     TokenKind::Ident(name) => match self.equates.get(&name) {
                         Some(&(v, false)) => TokenKind::Num(v),
                         Some(&(v, true)) => TokenKind::Var(v),
@@ -234,9 +298,11 @@ impl<'a> Lexer<'a> {
             ('-', _) => Some((TokenKind::Minus, 1)),
             ('*', _) => Some((TokenKind::Star, 1)),
             (':', _) => Some((TokenKind::Colon, 1)),
+            ('/', Some('=')) => Some((TokenKind::NotEqual, 2)),
             ('/', _) => Some((TokenKind::Slash, 1)),
             ('?', _) => Some((TokenKind::Question, 1)),
             ('=', _) => Some((TokenKind::Equal, 1)),
+            ('>', Some('=')) => Some((TokenKind::GtEq, 2)),
             ('>', _) => Some((TokenKind::Gt, 1)),
             ('<', _) => Some((TokenKind::Lt, 1)),
             (',', _) => Some((TokenKind::Comma, 1)),
@@ -252,12 +318,45 @@ impl<'a> Lexer<'a> {
                     if let Some(reg) = parenthesized_reg(&inside) {
                         return Some((TokenKind::Reg(reg), (j - i + 1)));
                     }
+                    // A `(` right after a word opens that keyword's argument list
+                    // (`CALL(X)`, `NOT(A)`, `BYTE(1,2)`), so it is never a memory operand.
+                    let after_word = i > 0 && is_ident_part(chars[i - 1]);
+                    if !after_word {
+                        if let Some(kind) = self.memory_operand(inside.trim()) {
+                            return Some((kind, j - i + 1));
+                        }
+                    }
                 }
                 Some((TokenKind::LParen, 1))
             }
             (')', _) => Some((TokenKind::RParen, 1)),
             _ => None,
         }
+    }
+
+    /// The memory operands written in parentheses (other than `(HL)`, `(BC)`, `(DE)`, `(STK)`):
+    ///   * `(HL+n)` — n bytes past HL, a field of a work block. [HYPOTHESIS for the encoding]
+    ///   * `(NAME)` — the memory at a label (an `AtSym`), or at an equate's value (a `Var`).
+    ///   * `(n)` — the memory at address n (a `Var`).
+    fn memory_operand(&self, inside: &str) -> Option<TokenKind> {
+        let upper = inside.to_ascii_uppercase();
+        if let Some(off) = upper.strip_prefix("HL+") {
+            return parse_number(off).map(TokenKind::Field);
+        }
+        let first = inside.chars().next()?;
+        if first.is_ascii_digit() {
+            return parse_number(inside).map(TokenKind::Var);
+        }
+        if is_ident_start(first) && inside.chars().all(is_ident_part) {
+            if !matches!(classify_word(inside), TokenKind::Ident(_)) {
+                return None;
+            }
+            return Some(match self.equates.get(inside) {
+                Some(&(v, _)) => TokenKind::Var(v),
+                None => TokenKind::AtSym(inside.to_string()),
+            });
+        }
+        None
     }
 
     /// Lex the `(n)` tail of a `PORT(n)` operand, with `lp` at the `(`. Returns the port number
@@ -312,13 +411,26 @@ impl<'a> Lexer<'a> {
                 Some('*') => continue,
                 _ => {}
             }
-            let Some(equ) = split_equ_line(&chars) else { continue };
+            if is_comment_continuation(&chars) {
+                continue;
+            }
+            let stmt_end = statement_end(&chars);
+            let equ = match split_equ_line(&chars) {
+                Some(e) => e,
+                None => match split_double_equ(&chars[..stmt_end]) {
+                    Some(e) => e,
+                    None => continue,
+                },
+            };
             let span = Span::new(line_no, 1, chars.len().max(1) as u32);
             let Some(name) = equ.name else {
                 self.diags.push(crate::diag::Diagnostic::error("EQU requires a name in the label field", span));
                 continue;
             };
-            if !is_valid_equ_name(&name) {
+            // A `NAME==value` equate is used in quotes ("WAIT"), so it may reuse a keyword's
+            // name, as the real listing does with "WAIT"; a bare keyword is still a keyword.
+            let quoted_only = equ.quoted_only && is_ident_name(&name);
+            if !quoted_only && !is_valid_equ_name(&name) {
                 self.diags.push(crate::diag::Diagnostic::error(
                     format!("'{}' is not a valid or is a reserved name for EQU", name),
                     span,
@@ -370,6 +482,17 @@ impl<'a> Lexer<'a> {
     }
 
     fn eval_term(&self, t: &str) -> Result<i64, String> {
+        // `"NAME"`: a reference to an earlier equate; `'c'`: a character constant.
+        if let Some(name) = t.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+            return self.eval_term(name);
+        }
+        if let Some(c) = t.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+            let mut it = c.chars();
+            return match (it.next(), it.next()) {
+                (Some(ch), None) => Ok(ch as i64),
+                _ => Err(format!("only one-character constants are supported: '{}'", c)),
+            };
+        }
         let first = t.chars().next().ok_or_else(|| "missing operand".to_string())?;
         if first.is_ascii_digit() {
             parse_number(t).ok_or_else(|| format!("invalid numeric literal '{}'", t))
@@ -394,6 +517,14 @@ impl<'a> Lexer<'a> {
         let mut j = i;
         while j < end && (chars[j].is_ascii_alphanumeric()) {
             j += 1;
+        }
+        // MOL80's radix suffixes: `16.H` (hex), `1010.B` (binary). [from the user's notes]
+        if j + 1 < end
+            && chars[j] == '.'
+            && matches!(chars[j + 1], 'H' | 'h' | 'B' | 'b')
+            && (j + 2 >= end || !is_ident_part(chars[j + 2]))
+        {
+            j += 2;
         }
         let text: String = chars[i..j].iter().collect();
         let width = j - i;
@@ -420,6 +551,13 @@ pub fn parse_number(text: &str) -> Option<i64> {
         return None;
     }
     let upper = t.to_ascii_uppercase();
+    // MOL80 spelling: `0F72.H`, `1010.B`.
+    if let Some(body) = upper.strip_suffix(".H") {
+        return i64::from_str_radix(body, 16).ok();
+    }
+    if let Some(body) = upper.strip_suffix(".B") {
+        return i64::from_str_radix(body, 2).ok();
+    }
     if let Some(body) = upper.strip_suffix('H') {
         i64::from_str_radix(body, 16).ok()
     } else if let Some(body) = upper.strip_suffix('B') {
@@ -432,17 +570,21 @@ pub fn parse_number(text: &str) -> Option<i64> {
 struct EquLine {
     /// True for `NAME VAR addr` (a memory variable), false for `NAME EQU value`.
     is_var: bool,
+    /// True for MOL80's `NAME==value`, which may be named like a keyword.
+    quoted_only: bool,
     name: Option<String>,
     expr: String,
 }
 
 /// Recognize `NAME EQU expr`: the name sits in the label field, `EQU` starts the instruction
-/// field (column LABEL_WIDTH+1 onward, after optional blanks).
+/// field (the next word after the label).
 fn split_equ_line(chars: &[char]) -> Option<EquLine> {
-    if chars.len() <= LABEL_WIDTH {
-        return None;
+    // The name is the word in column 1 (if any); `EQU`/`VAR` is the next word.
+    let mut k = 0;
+    while k < chars.len() && !chars[k].is_whitespace() {
+        k += 1;
     }
-    let rest: String = chars[LABEL_WIDTH..].iter().collect();
+    let rest: String = chars[k..].iter().collect();
     let rest = rest.trim_start();
     let head = rest.get(..3)?;
     let is_var = head.eq_ignore_ascii_case("VAR");
@@ -453,9 +595,58 @@ fn split_equ_line(chars: &[char]) -> Option<EquLine> {
     if !tail.is_empty() && !tail.starts_with(char::is_whitespace) {
         return None;
     }
-    let name: String = chars[..LABEL_WIDTH].iter().collect::<String>().trim().to_string();
-    let name = if chars[0].is_whitespace() || name.is_empty() { None } else { Some(name) };
-    Some(EquLine { is_var, name, expr: tail.trim().to_string() })
+    let name: String = chars[..k].iter().collect::<String>();
+    let name = if name.is_empty() { None } else { Some(name) };
+    Some(EquLine { is_var, quoted_only: false, name, expr: tail.trim().to_string() })
+}
+
+/// The column (1-based) where the comment field starts by convention. Statements end
+/// before it; a comment that doesn't fit on its statement's line continues on lines of
+/// their own, starting here. [CONFIRMED by the user and the listing page]
+pub const COMMENT_FIELD_COL: usize = 39;
+
+/// A comment continued on a line of its own: nothing before column 39.
+fn is_comment_continuation(chars: &[char]) -> bool {
+    match chars.iter().position(|c| !c.is_whitespace()) {
+        Some(i) => i >= COMMENT_FIELD_COL - 1,
+        None => false,
+    }
+}
+
+/// Where a line's statements end: the first `;` outside a quoted literal, or the line's end.
+fn statement_end(chars: &[char]) -> usize {
+    let mut quote: Option<char> = None;
+    for (i, &c) in chars.iter().enumerate() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c == ';' => return i,
+            None => {}
+        }
+    }
+    chars.len()
+}
+
+/// Recognize a MOL80 equate `NAME==value` (the whole statement field). The value may be a
+/// number, `"NAME"`, `'c'`, or a quoted expression such as `"(4+CR)"`; only `+` and `-` are
+/// supported in expressions.
+fn split_double_equ(chars: &[char]) -> Option<EquLine> {
+    let text: String = chars.iter().collect();
+    let text = text.trim();
+    let (name, value) = text.split_once("==")?;
+    if name.is_empty() || name.contains(char::is_whitespace) || value.contains(char::is_whitespace) {
+        return None;
+    }
+    let mut v = value;
+    // `"(4+CR*2)"` style: a quoted, parenthesized expression.
+    if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') && v[1..v.len() - 1].starts_with('(') {
+        v = &v[1..v.len() - 1];
+    }
+    if v.starts_with('(') && v.ends_with(')') {
+        v = &v[1..v.len() - 1];
+    }
+    Some(EquLine { is_var: false, quoted_only: true, name: Some(name.to_string()), expr: v.to_string() })
 }
 
 /// An EQU name must be an identifier that is not a register, flag, or directive keyword.
@@ -471,9 +662,22 @@ fn is_valid_equ_name(name: &str) -> bool {
     if !matches!(classify_word(name), TokenKind::Ident(_)) {
         return false;
     }
-    !["CALL", "RTN", "ORG", "DB", "DW", "DS", "EQU", "VAR", "PORT", "PAUSE", "WAIT", "NOT", "DEC"]
-        .iter()
-        .any(|k| name.eq_ignore_ascii_case(k))
+    !is_reserved_word(name)
+}
+
+/// Words with a meaning of their own in the statement field.
+fn is_reserved_word(name: &str) -> bool {
+    [
+        "CALL", "RTN", "ORG", "DB", "DW", "DS", "EQU", "VAR", "PORT", "PAUSE", "WAIT", "NOT", "DEC",
+        "ENTRY", "BYTE", "WORD", "LOCATION", "TITLE",
+    ]
+    .iter()
+    .any(|k| name.eq_ignore_ascii_case(k))
+}
+
+/// An identifier (letters, digits, `_` and `.`, starting with a letter, `_` or `.`).
+fn is_ident_name(name: &str) -> bool {
+    name.chars().next().is_some_and(is_ident_start) && name.chars().all(is_ident_part)
 }
 
 fn is_ident_start(c: char) -> bool {

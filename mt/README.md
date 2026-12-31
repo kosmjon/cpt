@@ -1,0 +1,129 @@
+# The CPT Multitasking Monitor (MT), re-created in MOL80
+
+These files are MOL80 source for the CPT's Multitasking Monitor as it is on the program disk
+`cpt.img` (`.kiro/specs/cpt8000-emulator/cpt.td0`). They were written from the running system
+and assemble to the same bytes: all 1,244 of them match the system's memory as loaded.
+
+| File | Contents | Addresses |
+|---|---|---|
+| `MTDEFS.MOL` | Shared equates: the Monitor's storage, ports, control block layout | (no code) |
+| `MTVECT.MOL` | The jump table every program calls the Monitor through | 0040H–006FH |
+| `MTCORE.MOL` | Page pool, task switch, clock interrupt, resources, task exit/link, bank select, task start | 0F72H–12DDH, 14F0H–1507H |
+| `MTSERV.MOL` | Alert, trap, STOP check, wait | 151AH–1631H, 1690H–169BH |
+
+```
+cargo run -p mol80asm -- --entries mt/MTDEFS.MOL mt/MTVECT.MOL mt/MTCORE.MOL mt/MTSERV.MOL
+```
+
+To check them against the real system, dump memory as start-up begins (the code is loaded and
+the Monitor's storage is still zero), then compare:
+
+```
+python tools/td0.py .kiro/specs/cpt8000-emulator/cpt.td0 --raw disk/cpt.img
+cargo run --release -p cpt-run -- --cpt-boot disk/cpt.img 40000000 0x0D98 40000 disk/mem0.bin
+cargo run --release -p mol80asm -- --compare disk/mem0.bin mt/MTDEFS.MOL mt/MTVECT.MOL mt/MTCORE.MOL mt/MTSERV.MOL
+```
+
+`cargo test -p mol80asm --test listing_dialect` assembles them and spot-checks the entry points.
+
+## The entry points
+
+Programs call the Monitor through the jump table at 0040H, from any bank. Code inside the
+Monitor's own segment calls its routines directly (`CALL 11B4H`, not `CALL 0058H`). MTALERT is
+on a real listing page; MTALLOC, MTBREAK, MTWAIT, MTSTOP and MTRESOURCE are the user's; names
+marked * are invented.
+
+| Slot | Routine | Name | Does |
+|---|---|---|---|
+| 0040H | 0D98H | | start-up (not re-created) |
+| 0043H | 1243H | MTBANK* | select bank A for the running task, return the previous bank |
+| 0046H | 12DEH | | far call (not re-created) |
+| 0049H | 12AFH | MTINIT* | make the caller the first task (start-up calls it once, slice 0) |
+| 004CH | 1257H | MTSTART* | start a task: DE = entry, HL = its parameter, A = time slice, BC = stack top or 0 |
+| 0052H | 1143H | MTBREAK | give the processor to the next task in the ring |
+| 0058H | 11B4H | MTRESOURCE | resource byte at HL: A = 0 take (wait), 1 try, 2 free |
+| 005BH | 0F72H | MTALLOC | page pool, command in A: 0 allocate (wait), 1 allocate if 6 free, 2 release H, 3 count, 4/5 the bank's pool first |
+| 005EH | 1603H | MTWAIT | sleep H seconds + L hundredths, letting other tasks run |
+| 0061H | 151AH | MTALERT | sound alert A (a task plays it; the caller goes on) |
+| 0064H | 15C1H | MTTRAP* | stop: save the registers and the caller's address, loop for ever |
+| 0067H | 15DEH | MTSTOP | check STOP flag A (at 04F1H + A): wait while STOP is pending, then return 0 resume or 1 cancel |
+| 006AH | 10F2H | MTPOOL* | set up the page pools (start-up) |
+| 004FH, 0055H, 006DH | | | unused: `RET` |
+
+## How it works (what the source shows)
+
+- **Tasks** are a ring of 11-byte control blocks, each at the top of its task's stack (layout
+  in `MTDEFS.MOL`). 04A8H points to the running task's block. MTBREAK saves SP and the bank,
+  follows the link, selects the next task's bank and returns on its stack: round robin, no
+  priorities.
+- **The clock interrupt** (RST 7, 100 Hz) counts ticks at 04A6H (carries ripple down into
+  04A5H, 04A4H…) and the task's slice. When the slice was used up it reloads it and switches,
+  **unless the interrupted code is below MTSTART (1257H)**. So everything below 1257H cannot
+  be switched out: the interrupt handlers, the page pool, the switch, the resources. That is
+  why MTRESOURCE's test-and-set needs no `DI`. When the switch is skipped, that slice is lost
+  (it was already reloaded).
+- **A task ends by returning**: MTSTART puts MTEXIT under its entry point. MTEXIT unlinks the
+  block, switches, and releases the stack page if MTSTART allocated it.
+- **Every wait polls**: MTRESOURCE, MTALLOC (no free page), MTSTOP and MTWAIT loop calling
+  MTBREAK. Waiting tasks stay in the ring; there is no queue of waiters.
+- **The page pool** keeps a byte per page: 0 = in use, else the next free page (1 ends the
+  list). On cpt.img it is pages 27H–4EH (40 pages, map at 26BBH). Each bank also has a small
+  pool of its own near the top of 8000H–FFFFH (pages F4H, F3H, F6H up to FFH for banks 1, 2,
+  3), a list linked through each free page's first word. Callers always pass DE = 0100H; the
+  pool ignores it. Releasing (command 2) returns A = 1 whether or not it released anything.
+- **MTALERT** starts a task that plays the alert's tones on 8253 counter 0 (ports 1CH/1FH),
+  sleeping with MTWAIT for each tone's length. A second alert while one plays is dropped
+  (its resource byte is only tried). Alerts: 0 short beep (1333 Hz, 0.05 s), 1 two rising tones
+  (2000 Hz 0.1 s, 1000 Hz 0.25 s), 2 silence, 3 the error beep (1600 Hz then 1333 Hz, 0.1 s
+  each), 4 a low tone (256 Hz, 0.25 s).
+
+## What running it showed
+
+Watched in `cpt-run --cpt-boot` from power-on through IN RC-L1 (130M cycles, 65 s):
+
+- **Almost everything runs as one task**: the start-up context, made a task by MTINIT with a
+  slice of 0. Four other tasks started and ended (P = xxFAH, a block at the top of an allocated
+  page): alert tasks. The editor, filer and keyboard are not separate tasks.
+- 4,936 clock ticks and 64,506 switches: almost all switches are voluntary, from the polling
+  loops above.
+- The boot's two tones (2000 Hz for 0.1 s, then 1000 Hz for 0.25 s) are MTALERT 1.
+- **The flags MTSTOP checks are STOP flags** (a print, then STOP; see "The STOP flags" in
+  `program-disk.md`). The keyboard interrupt sets all ten to 1 the moment STOP is pressed. The
+  STOP handler's `Resume Cancel` menu then writes 0 to all of them (resume), or 2 to the chosen
+  unit's pair (cancel). A print runs as two tasks, the printer driver and a feeder that copies
+  the document, and each checks its own byte of the pair. MTRESOURCE can't do this job, for
+  four reasons:
+  - a resource is owned, and taking or trying it sets it to 1;
+  - a STOP flag is only looked at, so a check must not change it;
+  - it has three values, so the answer (resume or cancel) travels with it;
+  - it is set for every task at once from an interrupt, and each task acknowledges it on its
+    own.
+
+## The MOL80 spelling
+
+The layout is CPT's: labels in column 1 (a label longer than 6 characters on a line by
+itself), statements from column 8 ending before column 39, comments from column 39 (a long one
+continues on lines of its own at column 39), nothing past column 75 (80 for `*` lines), and
+`RTN` on a line by itself.
+
+The source follows the real listing page (`.kiro/specs/mol80-assembler/mol80_0001.pdf`):
+several statements per line separated by blanks, `;` after the last statement and the
+comment after that, `ENTRY('name')`, `CALL('name')`, `A,BC,DE,HL:STK`, `STK:HL,DE,BC,A`,
+`A/=0?`, equates used in quotes (`"WAIT":A`). From the user's notes: `TITLE`, `NAME==value`,
+`16.H`, `ENTRY(n)` for an interrupt handler, `DE+2:DE`.
+
+Guessed, because neither source shows them (`mol80asm` accepts them; see its requirements):
+
+- `(NAME)` for the memory at an address (LDA/STA/LHLD/SHLD); a bare label is its address (LXI),
+  as on the listing.
+- `/('name')` for a jump-table slot.
+- `A<n?` and `A>=n?` for the unsigned comparisons (JC/JNC after CPI or CMP).
+- `BYTE(...)`, `WORD(...)` and `LOCATION(addr)` for data and placement.
+- `(HL+n):A` with no using register as a call to the CPT's field routine (0070H–00A9H) followed
+  by the byte n. The page pool's bank code is full of these calls, so the compiler likely made
+  them, but how they were written is unknown.
+- Tests of A against zero are written `0:FC<F> FZ=1?` (ORA A; JZ), as the CPT code does.
+  `A=0?` would assemble as CPI 0 in `mol80asm` today, and how MOL80 compiled it is unknown.
+
+The module and file names are invented too; CPT's own were like `001A040.MOL` (segment, variant,
+module number).

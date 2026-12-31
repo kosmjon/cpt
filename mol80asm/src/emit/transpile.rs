@@ -139,6 +139,43 @@ fn transpile_item(item: &Item, out: &mut String, internal: &mut u32) {
             let list: Vec<String> = values.iter().map(|v| format!("{:04X}H", v)).collect();
             emit(out, &format!("DW {}", list.join(",")));
         }
+        Item::Many(items) => {
+            for it in items {
+                transpile_item(it, out, internal);
+            }
+        }
+        Item::Entry { name } => out.push_str(&format!("; ENTRY '{}'\n{}:\n", name, ext_name(name))),
+        Item::Interrupt { level } => out.push_str(&format!("; ENTRY({}): restart vector {:02X}H jumps here\n", level, *level as u16 * 8)),
+        Item::CompareAction { op, rhs, action } => {
+            if emit_compare(&Operand::Reg(Reg::A), rhs, out) {
+                let (flag, value) = match op {
+                    CmpOp::Eq => (FlagKind::Z, 1),
+                    CmpOp::Ne => (FlagKind::Z, 0),
+                    CmpOp::Lt => (FlagKind::C, 1),
+                    CmpOp::Ge => (FlagKind::C, 0),
+                };
+                match action {
+                    CondAction::Jump(t) => emit(out, &format!("{} {}", cond_jump(flag, value).i8080, target_str(t))),
+                    CondAction::Call(t) => {
+                        emit(out, &format!("{} {}", crate::isa::cond_call(flag, value).i8080, target_str(t)))
+                    }
+                    CondAction::Return => emit(out, cond_return(flag, value).i8080),
+                }
+            }
+        }
+        Item::FieldMove { load, reg, offset, using } => {
+            if using.is_some() {
+                emit(out, &format!("MVI L,{:02X}H", offset));
+                if *load {
+                    emit(out, &format!("MOV {},M", reg_str(*reg)));
+                } else {
+                    emit(out, &format!("MOV M,{}", reg_str(*reg)));
+                }
+            } else if let Some((_, ld, st)) = crate::codegen::FIELD_VECTORS.iter().find(|(r, _, _)| r == reg) {
+                emit(out, &format!("CALL {:04X}H", if *load { *ld } else { *st }));
+                emit(out, &format!("DB {:02X}H", offset));
+            }
+        }
         Item::DefineBytes { items } => {
             // Render bytes as hex and strings quoted.
             let parts: Vec<String> = items
@@ -216,6 +253,13 @@ fn move_mnemonic(src: &Operand, dst: &Operand) -> String {
         (Operand::Reg(Reg::A), Operand::Direct(a)) => format!("STA {:04X}H", a),
         (Operand::Direct(a), Operand::Reg(Reg::HL)) => format!("LHLD {:04X}H", a),
         (Operand::Reg(Reg::HL), Operand::Direct(a)) => format!("SHLD {:04X}H", a),
+        (Operand::DirectSym(s), Operand::Reg(Reg::A)) => format!("LDA {}", s),
+        (Operand::Reg(Reg::A), Operand::DirectSym(s)) => format!("STA {}", s),
+        (Operand::DirectSym(s), Operand::Reg(Reg::HL)) => format!("LHLD {}", s),
+        (Operand::Reg(Reg::HL), Operand::DirectSym(s)) => format!("SHLD {}", s),
+        (Operand::SymbolOffset(s, off), Operand::Reg(d)) if is_pair(*d) => {
+            template(Pattern::LxiImm { rp: *d }, "{nn}", &format!("{}{:+}", s, off))
+        }
         (Operand::Reg(Reg::HL), Operand::Reg(Reg::SP)) => "SPHL".to_string(),
         (Operand::Reg(Reg::A), Operand::Reg(Reg::AtBC)) => "STAX B".to_string(),
         (Operand::Reg(Reg::A), Operand::Reg(Reg::AtDE)) => "STAX D".to_string(),
@@ -290,7 +334,13 @@ fn target_str(t: &JumpTarget) -> String {
     match t {
         JumpTarget::Label(name) => name.clone(),
         JumpTarget::Addr(a) => hex16(*a),
+        JumpTarget::External(name) => ext_name(name),
     }
+}
+
+/// An external name as a standard-assembler symbol: blanks become `_`.
+fn ext_name(name: &str) -> String {
+    name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
 }
 
 fn reg_str(r: Reg) -> &'static str {

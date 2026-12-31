@@ -63,7 +63,7 @@ pub enum FlagKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenKind {
-    /// A label defined in columns 1..LABEL_WIDTH (does not end with a colon).
+    /// A label: the word starting in column 1 (does not end with a colon).
     Label(String),
     /// A bare identifier in the instruction field (label reference, symbol, etc.).
     Ident(String),
@@ -79,6 +79,13 @@ pub enum TokenKind {
     Var(i64),
     /// A double-quoted string literal (contents, unescaped). Used by the `DB` directive.
     Str(String),
+    /// A single-quoted literal: an external name in `CALL('name')`, `/('name')` and
+    /// `ENTRY('name')`, or a one-character constant (`'A'`). [CONFIRMED from a listing page]
+    Ext(String),
+    /// `(HL+n)`: the byte (or word) n bytes past the address in HL. [HYPOTHESIS, see ast]
+    Field(i64),
+    /// `(NAME)`: the memory at a label's address (direct load/store). [our convention]
+    AtSym(String),
 
     // --- operators / punctuation ---
     /// `:` assign/move (source : destination).
@@ -89,6 +96,10 @@ pub enum TokenKind {
     Question,
     /// `=` comparison (as in `A=B?` or `FZ=1?`).
     Equal,
+    /// `/=` not-equal comparison (as in `A/=0?`). [CONFIRMED from a listing page]
+    NotEqual,
+    /// `>=` comparison (unsigned, carry clear). [our convention, by analogy with `/=`]
+    GtEq,
     /// `(`
     LParen,
     /// `)`

@@ -1,0 +1,147 @@
+       TITLE('MT SERVICES');
+*
+*  Monitor services in segment 2, at 151AH-169BH. They are above MTSTART, so
+*  they can be switched out. They call the core through its jump table
+*  (CALL('MTBREAK') is CALL 0052H) and each other directly.
+*
+*  Re-created from the running system; assembles to the same bytes (README.md).
+*
+       LOCATION(151A.H);
+*
+* ---- MTALERT (151AH): SOUND ALERT NUMBER A ON THE SPEAKER.
+*
+*  Starts a task that plays the alert's tones from ALTAB on 8253 counter 0, so
+*  the caller goes on at once. While an alert plays, another one is dropped
+*  (ALLOCK is only tried). The alerts on this disk: 0 a short beep, 1 two rising
+*  tones, 2 nothing, 3 two short tones (the error beep), 4 a long low tone. All
+*  registers are kept.
+*
+       ENTRY('MTALERT');
+       A,BC,DE,HL:STK A:B 1:A;
+       ALLOCK:HL CALL('MTRESOURCE');  Try the alert's resource.
+       0:FC<F> FZ=0? /AL1;            Held: drop this alert.
+       B:L 0:A A:B B:C ALTASK:DE;     Start ALTASK: the alert in L,
+       CALL('MTSTART');               slice 0, a new stack page.
+AL1    STK:HL,DE,BC,A;
+       RTN;
+*
+ALTASK L:B ALTAB-7:HL;                The alert task: play each entry
+AT1    7:DE HL+DE:HL;                 for alert B.
+AT2    (HL):A A=0FF.H? /ATEND;
+       A/=B? /AT1;
+       HL+1:HL (HL):A HL+1:HL;
+       0:FC<F> FZ=1? /AT3;            No tone: just silence.
+       HL:STK A:PORT("PITCTL");       Start the tone.
+       HL+1:HL (HL):A;
+       A:PORT("PITCT0") HL+1:HL;
+       (HL):A A:PORT("PITCT0");
+       HL+1:HL (HL):A HL+1:HL (HL):H; Play it for its length.
+       A:L CALL(MTWAIT) STK:HL;
+AT3    (HL):A A:PORT("PITCTL");       Stop the tone.
+       HL+1:HL (HL):A;
+       A:PORT("PITCT0") HL+1:HL;
+       (HL):A A:PORT("PITCT0");
+       HL+3:HL /AT2;
+ATEND  2:A ALLOCK:HL;                 Free the resource; the task ends
+       CALL('MTRESOURCE');            (MTEXIT).
+       RTN;
+*
+*  The tones: alert number, 8253 control word to start the tone (0 = none) and
+*  to stop it, the counter's divisor (2 MHz / divisor = the pitch), then the
+*  length as hundredths, seconds. Number 99 entries are spare; FF ends the
+*  table.
+*
+ALTAB  BYTE(0,36.H,30.H) WORD(1500);  1333 Hz for 0.05 s.
+       BYTE(5,0);
+       BYTE(1,36.H,30.H) WORD(1000);  2000 Hz for 0.10 s,
+       BYTE(10,0);
+       BYTE(1,36.H,30.H) WORD(2000);  then 1000 Hz for 0.25 s.
+       BYTE(25,0);
+       BYTE(2,0,30.H) WORD(10000);    Silence.
+       BYTE(0,0);
+       BYTE(3,36.H,30.H) WORD(1250);  1600 Hz for 0.10 s,
+       BYTE(10,0);
+       BYTE(3,36.H,30.H) WORD(1500);  then 1333 Hz for 0.10 s.
+       BYTE(10,0);
+       BYTE(4,36.H,30.H) WORD(7813);  256 Hz for 0.25 s.
+       BYTE(25,0);
+       BYTE(99,0,0) WORD(0);
+       BYTE(0,0);
+       BYTE(99,0,0) WORD(0);
+       BYTE(0,0);
+       BYTE(0FF.H);
+*
+*
+* ---- MTTRAP (15C1H): STOP THE SYSTEM.
+*
+*  Saves the registers, the stack pointer and the caller's address (TRA-TRPC),
+*  then loops for ever with interrupts on. A caller may follow the CALL with
+*  bytes that identify the trap: TRPC points at them.
+*
+       ENTRY('MTTRAP');
+       HL:(TRHL) DE:HL/HL:DE;
+       HL:(TRDE) B:H C:L HL:(TRBC);
+       0:HL HL+SP:HL HL:(TRSP);
+       STK:HL HL:(TRPC) A:(TRA);
+TRHANG /TRHANG;
+*
+*
+* ---- MTSTOP (15DEH): CHECK STOP FLAG A (AT STOPFLG+A); WAIT IF STOP PENDING.
+*
+*  The STOP flags tell a long job (printing) what the operator wants:
+*    0  go on.  MTSTOP returns A=0 at once and leaves the flag alone.
+*    1  STOP was pressed: the keyboard interrupt sets every flag to 1.  Wait,
+*       letting the other tasks run, while the operator answers Resume/Cancel.
+*    2  Cancel (the STOP handler writes it to the chosen unit's two flags).
+*  When the flag is no longer 1, clear it (this task has seen the answer) and
+*  return A=flag-1: 0 = resume, 1 = cancel.  Keeps BC, DE and HL.
+*  A unit has two flags because it has two tasks that must each see the answer:
+*  2n for the printer driver, 2n+1 for the task feeding it the document.
+*
+       ENTRY('MTSTOP');
+       HL:STK "STOPFLG":HL A+L:A A:L;
+       H:A A+FC+0:A A:H;
+       (HL):A 0:FC<F> FZ=1? /WT3;     No STOP: go on.
+       BC,DE:STK;
+WT1    HL:STK CALL('MTBREAK');
+       STK:HL;
+       (HL):A A-1:A FZ=1? /WT1;
+       STK:DE,BC 0:(HL) FS=0? /WT3;
+       0:A;
+WT3    STK:HL;
+       RTN;
+*
+*
+* ---- MTWAIT (1603H): SLEEP FOR H SECONDS AND L HUNDREDTHS (TICKS).
+*
+*  Lets the other tasks run until that many ticks have passed. All registers are
+*  kept.
+*
+       ENTRY('MTWAIT');
+MTWAIT A,BC,DE,HL:STK L+1:L L-1:L;
+       FZ=0? CALL(BRTICKS);
+       H+1:H 100:L /BR2;
+BR1    CALL(BRTICKS);
+BR2    H-1:H FZ=0? /BR1;
+       STK:HL,DE,BC,A;
+       RTN;
+*
+BRTICKS
+       HL:STK (MTCLOCK):A A:H;        Wait L ticks (1-255) from now.
+BRT1   HL:STK CALL('MTBREAK');
+       STK:HL;
+       (MTCLOCK):A A-H:A A<L? /BRT1;
+       STK:HL;
+       RTN;
+*
+*
+* ---- STORAGE (1690H-169BH).
+*
+       LOCATION(1690.H);
+ALLOCK BYTE(0);                       Held while an alert plays.
+TRA    BYTE(0);                       MTTRAP: A,
+TRBC   WORD(0);                       BC,
+TRDE   WORD(0);                       DE,
+TRHL   WORD(0);                       HL,
+TRSP   WORD(0);                       SP (with the return address on it),
+TRPC   WORD(0);                       and the caller's return address.

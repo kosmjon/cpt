@@ -456,7 +456,7 @@ TTY mode corrupted its own control block.
 The system's own entry points are a jump table at 0040H–006CH: the Multitasking Monitor's
 (see "The Multitasking Monitor (MT)" below). For example: 0040H start-up (0D98H), 0046H the
 far-call dispatcher, 0052H give up the CPU (1143H), 0058H lock (11B4H), 005BH the 256-byte
-page pool (0F72H), 005EH sleep (1603H), 0061H show a message (151AH), 0064H the fatal trap
+page pool (0F72H), 005EH sleep (1603H), 0061H sound an alert (151AH), 0064H the fatal trap
 (15C1H).
 
 **No on-demand loading of segments** [CONFIRMED by disassembly and by running cpt.img]. All
@@ -493,11 +493,19 @@ Not ruled out:
 - The load map's per-entry flag byte is still undecoded, so it could mean something like
   "load later", though nothing observed used it that way.
 
-## The Multitasking Monitor (MT) **[CONFIRMED by disassembly of cpt.img; not yet watched running]**
+## The Multitasking Monitor (MT) **[CONFIRMED by disassembly of cpt.img, by re-creating it as MOL80 source, and by watching it run]**
 
-Per the user, the CPT's Multitasking Monitor has entry points called MT ALLOC (a 256-byte
-aligned work block), MT RELEASE and MT BREAK (a sleep). Those names aren't in the code, so
-which routine each one is comes from what the routines do [HYPOTHESIS for the names].
+Per the user, the CPT's Multitasking Monitor's entry points include **MTALLOC** (the page
+pool; releasing a page is MTALLOC with another command in A, there was no MT RELEASE),
+**MTBREAK** (give the processor to the next task, 0052H), **MTWAIT** (sleep, 005EH),
+**MTSTOP** (check a STOP flag, 0067H) and **MTRESOURCE** (0058H). A real listing page
+(`mol80-assembler/mol80_0001.pdf`) calls `'MTALERT'` with A = 3 to "sound a beep", which is
+0061H. The names aren't in the code; the user matched them to the routines described here.
+
+**The source.** `mt/` (at the top of the repository) is the Monitor re-created in MOL80: the
+jump table, 0F72H–12DDH of segment 1 and 151AH–1631H of segment 2, with their storage. It
+assembles with `mol80asm` to exactly the bytes loaded from cpt.img (1,244 bytes), and
+`mt/README.md` describes each routine, the guessed MOL80 spellings, and how to check it.
 
 **Where it is.** Programs reach the Monitor through the fixed jump table in bank 0 at
 0040H–006CH, not by far call (so it can be called from any bank). Its code is in bank 0, in
@@ -509,7 +517,7 @@ the areas of segments 1 and 2. A segment's function table sits at the start of i
 |---|---|---|
 | 00 | 037FH–0614H | (0388H) |
 | **01** | **0615H–1512H** | start-up, page pool, task switch, timer interrupt, lock, task exit, bank select, task start, far call |
-| **02** | **1513H–16A5H** | message, fatal trap, request wait, sleep, display-page allocate (1632H = 02.02) |
+| **02** | **1513H–16A5H** | alert, fatal trap, request wait, sleep, display-page allocate (1632H = 02.02) |
 
 So the core of the Monitor shares segment 1 with the disk functions (01.00–01.02) and the
 function lookup (01.04 at 1374H, in the middle of it); almost none of it is in segment 1's
@@ -522,16 +530,16 @@ function table.
 | 0040H | 0D98H | start-up | |
 | 0043H | 1243H | select the bank in A (04A7H, `OUT 03H`), returning the previous one | 1 |
 | 0046H | 12DEH | far call (segment and function inline; see "Segments, banks and functions") | 423 |
-| 0049H | 12AFH | another task-start form [HYPOTHESIS] | 0 |
+| 0049H | 12AFH | **make the caller the first task**: a control block just below its stack, in a ring of its own, A = its slice. Start-up calls 12AFH directly, once, with A = 0 (0DE9H) | 0 |
 | 004CH | 1257H | **start a task**: build its stack, with 11D9H as its return address, and link its control block into the ring (1222H) | 8 |
 | 004FH, 0055H | `RET` | empty slots | |
-| 0052H | 1143H | **give up the CPU**: switch to the next task (below) | 18 |
-| 0058H | 11B4H | **lock** (a binary semaphore, below) | 54 |
-| 005BH | 0F72H | **the page pool** (MT ALLOC / MT RELEASE, below) | 114 |
-| 005EH | 1603H | **sleep** (MT BREAK, below) | 37 |
-| 0061H | 151AH | show a message | |
-| 0064H | 15C1H | fatal trap | |
-| 0067H | 15DEH | **wait for a device request** (below) | |
+| 0052H | 1143H | **give up the CPU**: switch to the next task (MTBREAK, below) | 18 |
+| 0058H | 11B4H | **lock** (a binary semaphore, MTRESOURCE, below) | 54 |
+| 005BH | 0F72H | **the page pool** (MTALLOC, below) | 114 |
+| 005EH | 1603H | **sleep** (MTWAIT, below) | 37 |
+| 0061H | 151AH | **sound alert A** (MTALERT, below) | 60 |
+| 0064H | 15C1H | fatal trap: saves A, BC, DE, HL, SP and the caller's address at 1691H–169BH and loops for ever. A caller may follow the CALL with bytes naming the trap (3827H: `CALL 0064H`, then `"0#"`) | 1 |
+| 0067H | 15DEH | **check a STOP flag**, waiting while STOP is pending (MTSTOP, below) | 8 |
 | 006AH | 10F2H | set up the page pool (start-up) | |
 
 **Tasks and switching.** Each task has a control block; the blocks are linked in a ring, and
@@ -540,9 +548,11 @@ a time-slice count (+2, reloaded from +3).
 - **1143H (0052H)** saves the current task's stack pointer and bank, follows the link to the
   next block, selects that task's bank (`OUT 03H`), loads its stack pointer and returns into
   it. Scheduling is round-robin: no priorities.
-- **The timer interrupt (116FH)** adds one to the 16-bit tick count at 04A6H each tick
-  (100 Hz), and counts down the task's slice. When the slice runs out it calls 1143H itself,
-  so switching is **preemptive** as well as voluntary. It never switches while the
+- **The timer interrupt (116FH)** adds one to the tick count each tick (100 Hz): the low byte
+  is 04A6H and a carry ripples down into 04A5H, 04A4H… until a byte doesn't wrap. It counts
+  down the task's slice; when the slice was already used up it reloads it and calls 1143H
+  itself, so switching is **preemptive** as well as voluntary. If the switch is skipped
+  (below), the reloaded slice is lost. It never switches while the
   interrupted code is **below 1257H** (118FH–119BH compare the return address on the stack
   with 1257H). That protected range is everything in bank 0 up to task start: the RST
   vectors, segment 0, and segment 1 up to 1256H (the disk functions 01.00–01.02, start-up, the
@@ -554,20 +564,28 @@ a time-slice count (+2, reloaded from +3).
 - **11D9H, task exit:** a task's code returns here (task start pushed it). It unlinks the
   block from the ring, switches to the next task and releases the task's page (0F72H, A = 2).
 
-**MT ALLOC / MT RELEASE: 005BH → 0F72H**, one entry point for a pool of 256-byte pages,
-chosen by A. The pool's state is at 14F0H–14F6H (a lock byte, the free list, the free count,
+**MTALLOC: 005BH → 0F72H**, one entry point for a pool of 256-byte pages, with the command
+in A (releasing a page is command 2). The pool's state is at 14F0H–14F6H (a lock byte, the free list, the free count,
 the first and last page); the routine holds the pool's lock while it works.
 
 | A | Does | Notes |
 |---|---|---|
 | 0 | allocate a page; its address in H (L = 0) | waits, giving up the CPU, while none are free |
 | 1 | allocate only if 6 or more are free | otherwise returns A = 1 at once (a reserve) |
-| 2 | release the page H | only if it's in the pool's range and not already free |
+| 2 | release the page H | only if it's in the pool's range and not already free; a page at 8000H or above goes back to the bank's pool. Returns A = 1, HL = 0 either way |
 | 3 | how many pages are free | in L |
-| 4 and up | the same on another pool, chosen by the current bank (tables 14F7H, 14FDH, 1503H) | [HYPOTHESIS] |
+| 4, 5 | allocate from the running bank's own pool; if it's empty, act as 0 or 1 on the main pool | 6 and up also allocate (no caller uses them) |
 
-**MT BREAK, the sleep: 005EH → 1603H** [HYPOTHESIS for the name; if MT BREAK means "give up
-the CPU now" it's 0052H instead]. HL is the interval: H whole seconds (100 ticks each) and L
+The main pool's map has a byte per page: 0 = in use, otherwise the next free page, and 1 ends
+the list. On cpt.img start-up gives it pages 27H–4EH (map at 26BBH). Each bank also has a pool
+of its own at the top of 8000H–FFFFH, from the first page in 016CH–016EH (F4H, F3H, F6H for
+banks 1, 2, 3) to FFH, kept as a list linked through each free page's first word; its
+descriptors are 14F7H (banks 0 and 1), 14FDH and 1503H. Callers pass DE = 0100H (the page
+size), which the pool doesn't use. The bank-pool code reads and writes the descriptors
+through the field routines at 0070H–00A9H (`CALL 0070H` + an offset byte: A = (HL + n)).
+
+**MTWAIT, the sleep: 005EH → 1603H.** (Giving up the CPU at once is MTBREAK, 0052H.) HL is
+the interval: H whole seconds (100 ticks each) and L
 hundredths (ticks). It gives up the CPU over and over (0052H) until that many ticks have
 passed on 04A6H, so other tasks run meanwhile. For example the printer driver waits 0.1 s
 between status reads with `LXI H,000AH`, and `LXI H,0032H` is half a second.
@@ -585,19 +603,65 @@ between status reads with `LXI H,000AH`, and `LXI H,0032H` is half a second.
   It needs no interrupts off, because the timer interrupt never switches tasks below 1257H,
   and 11B4H is below it: its test and its set can't be split [inferred from the code; it
   would explain why the lock, the page pool and the switch all sit below 1257H].
-- **Request flags, 0067H → 15DEH:** a table at 04F1H, one byte per device or request (A
-  selects). A task waits while its flag is 1 (busy), giving up the CPU, then clears it and
-  returns a status from its value. The printer driver reads the same table (2 or more is an
-  error) [HYPOTHESIS for the status values; who sets the flags, the request starter or the
-  device's interrupt, isn't traced].
+- **The STOP flags, MTSTOP, 0067H → 15DEH** [CONFIRMED by running a print and pressing
+  STOP]: a table at 04F1H, two bytes per print unit (start-up clears 10 bytes, 0E5BH).
+  - **0 = go on, 1 = STOP pending, 2 = cancel.** The **keyboard interrupt** (RST 2) sets all
+    ten to 1 the moment STOP (key 3FH) arrives (0D36H). The STOP handler (A57FH, block 0)
+    sounds MTALERT 0 and shows `STOP`, then `Resume Cancel` (SPACE moves, RETURN picks).
+    Resume writes 0 to every flag; Cancel writes 2 to the chosen unit's two flags and 0 to the
+    others (A5DCH–A5F2H, units 0–2).
+  - **MTSTOP** returns A = 0 at once if its flag is 0, without changing it. Otherwise it waits,
+    giving up the CPU, while the flag is 1, then clears it and returns flag − 1 (0 resume,
+    1 cancel).
+  - **Two flags per unit, one per task.** A print runs as two tasks: the printer driver (block
+    1, around 9A95H, stack near 31xxH) checks byte 2n with its own loop, and a feeder task that
+    copies the document a line at a time (85D6H–865CH, block 1, stack near 22xxH) calls MTSTOP
+    on byte 2n + 1 after each line, and on cancel releases its page and ends. On a cancel both
+    saw the 2 and each cleared its own byte: MTSTOP at 15FBH for 04F2H, then the driver at
+    9B0AH for 04F1H.
+
+  **Why not MTRESOURCE:** a resource byte is owned. Its wait takes the byte (sets it to 1)
+  when it becomes free, and its try sets it to 1 when it is free. A STOP flag is a message
+  from the operator to every printing task, and it doesn't work like that:
+  - the tasks only look at it. Checking it after every line must not change it, but a
+    resource try would set a free (0) flag to 1, which means STOP;
+  - it has three values: whether to resume or cancel is part of the answer. A resource wait
+    would wait for ever on 2 and couldn't report it;
+  - it is set from an interrupt handler for all units at once, before any task runs, so the
+    printing freezes at once even if the editor task is busy;
+  - each task must see the answer and acknowledge it separately, hence a byte per task.
+    With a shared resource byte, the first task to take it would hide the answer from the
+    other.
 
 **What it doesn't have:** no queue of waiting tasks (every wait is a loop that gives up the
 CPU and checks again, and waiting tasks stay in the ring), no priorities, no counting
 semaphore and no message passing. Tasks would share data in memory under a lock, or poll.
 
-**Open:** 12AFH (the second task-start form) and 0043H's one caller; the request flags'
-writers and status values; the other page pools (A = 4 and up); what 0388H (segment 0) is;
-and watching a task switch and a lock wait in a run, to confirm the time-slice rule.
+**MTALERT, 0061H → 151AH** (A = the alert). It tries the resource byte at 1690H; if that is
+held (an alert is playing) the new alert is dropped. Otherwise it starts a task (004CH, slice
+0, a new stack page) that plays the alert's entries from the table at 1581H on 8253 counter 0
+(control 36H on, 30H off, ports 1FH/1CH), sleeping with 1603H for each tone. Entries are 7
+bytes (alert, control on, control off, divisor, hundredths, seconds), FFH ends the table:
+
+| Alert | Sound |
+|---|---|
+| 0 | 1333 Hz, 0.05 s |
+| 1 | 2000 Hz 0.1 s, then 1000 Hz 0.25 s (heard at the end of start-up) |
+| 2 | none |
+| 3 | 1600 Hz 0.1 s, then 1333 Hz 0.1 s ("sound a beep", the listing page's `3:A CALL('MTALERT')`) |
+| 4 | 256 Hz, 0.25 s |
+
+The editor's error beep (CCF1H) is alert 1.
+
+**Watched running** (power-on through IN RC-L1, 130M cycles; `--watch` on 04A8H): the system is
+almost entirely **one task**, the start-up context made a task by 12AFH with a slice of 0. Only
+four other tasks ran, each briefly, with their control block at the top of an allocated page
+(P = xxFAH): alert tasks. In 65 s there were 4,936 ticks and 64,506 switches, so nearly all
+switches are the voluntary ones in the polling loops.
+
+**Open:** 0043H's one caller (3425H); which units the STOP flags at 04F7H–04FAH belong to
+(the STOP handler handles units 0–2 and clears 04F8H on its own); what 0388H (segment 0) is;
+and a run with two long-lived tasks (printing, TTY) to see a preemptive switch.
 
 ## The editor's key dispatch **[CONFIRMED by tracing the running system]**
 
@@ -664,7 +728,7 @@ so it may be a math (column arithmetic) feature [HYPOTHESIS].
 | DC84H | a character typed after **CODE + key 76H** | a third layer: CODE held, key 76H sets a flag (2595H) and the next character uses this table |
 
 A second jump table at **CB9EH** handles indices 51H and up. Most of its entries are CCF1H,
-the error beep (message 1). SHIFT makes no difference to any function key.
+the error beep (alert 1, through MTALERT). SHIFT makes no difference to any function key.
 
 CODE + a letter opens the CPT's menus and modes, seen on the title line:
 
@@ -675,7 +739,7 @@ CODE + a letter opens the CPT's menus and modes, seen on the title line:
 | CODE + O | 36 | `OPERATION NUMBER`: restarts into another operation (system build) on the program disk (see "Operations") |
 | CODE + H | 1E | `Automatic Wraparound Manual` (hyphenation) |
 | CODE + S | 22 | `Direct Control page` |
-| CODE + A | 28 | `1-20` Alphabetic Sort | 
+| CODE + A | 28 | `1-20` Alphabetic Sort |
 | CODE + U, T, R | 30, 24, 2C | `CODE:` prompts (code entry) |
 | CODE + N | 37 | `.00` (decimal alignment?) |
 | CODE + C | 1B | centers the line, then a new line |

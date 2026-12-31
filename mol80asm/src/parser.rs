@@ -36,9 +36,7 @@ impl<'a> Parser<'a> {
     pub fn parse_program(&mut self) -> Program {
         let mut lines = Vec::new();
         while !self.at_eof() {
-            if let Some(line) = self.parse_line() {
-                lines.push(line);
-            }
+            lines.extend(self.parse_line());
         }
         Program { lines }
     }
@@ -59,6 +57,17 @@ impl<'a> Parser<'a> {
             self.pos += 1;
         }
         t
+    }
+
+    /// True if the current token starts right where the previous one ended (no blank
+    /// between them). MOL80 statements contain no blanks, so a blank separates statements.
+    fn touches_previous(&self) -> bool {
+        if self.pos == 0 {
+            return false;
+        }
+        let prev = self.tokens[self.pos - 1].span;
+        let cur = self.tokens[self.pos].span;
+        prev.line == cur.line && prev.col + prev.len == cur.col
     }
 
     fn at_eof(&self) -> bool {
@@ -89,11 +98,14 @@ impl<'a> Parser<'a> {
 
     // ---- grammar ----
 
-    fn parse_line(&mut self) -> Option<Line> {
+    /// One source line. A line may hold several statements separated by blanks (MOL80
+    /// statements contain no blanks), as on the real listings: `2:A CALL('DSS SCROLL');`.
+    /// Each becomes its own `Line`; the label goes with the first.
+    fn parse_line(&mut self) -> Vec<Line> {
         let start_span = self.peek_span();
 
         // Optional leading label.
-        let label = if let TokenKind::Label(name) = self.peek() {
+        let mut label = if let TokenKind::Label(name) = self.peek() {
             let name = name.clone();
             self.advance();
             Some(name)
@@ -104,35 +116,27 @@ impl<'a> Parser<'a> {
         // Empty (or label-only) line.
         if self.at_eol() {
             self.eat_eol();
-            return Some(Line {
-                label,
-                item: Item::Empty,
-                span: start_span,
-            });
+            return vec![Line { label, item: Item::Empty, span: start_span }];
         }
 
-        let item = match self.parse_item() {
-            Some(item) => item,
-            None => {
-                self.recover_to_eol();
-                return Some(Line {
-                    label,
-                    item: Item::Empty,
-                    span: start_span,
-                });
+        let mut out = Vec::new();
+        loop {
+            let span = if out.is_empty() { start_span } else { self.peek_span() };
+            match self.parse_item() {
+                Some(item) => out.push(Line { label: label.take(), item, span }),
+                None => {
+                    self.recover_to_eol();
+                    if out.is_empty() {
+                        out.push(Line { label, item: Item::Empty, span: start_span });
+                    }
+                    return out;
+                }
             }
-        };
-
-        // Expect EOL after an item.
-        if !self.at_eol() {
-            let sp = self.peek_span();
-            self.error("expected end of line", sp);
-            self.recover_to_eol();
-        } else {
-            self.eat_eol();
+            if self.at_eol() {
+                self.eat_eol();
+                return out;
+            }
         }
-
-        Some(Line { label, item, span: start_span })
     }
 
     /// Rotate forms [CONFIRMED from scan], matched as exact token shapes:
@@ -162,8 +166,9 @@ impl<'a> Parser<'a> {
                 continue;
             }
             let matches = self.tokens[self.pos..end].iter().zip(&shape).all(|(t, k)| &t.kind == k);
-            let terminated = matches!(self.tokens[end].kind, T::Eol | T::Eof | T::RParen);
-            if matches && terminated {
+            // The shape may be followed by the end of the line, a block's `)`, or (since a
+            // line can hold several statements) the next statement.
+            if matches {
                 self.pos = end;
                 return Some(Item::Fixed { bytes: vec![op], asm });
             }
@@ -276,6 +281,13 @@ impl<'a> Parser<'a> {
             if name.eq_ignore_ascii_case("DEC") {
                 return self.parse_dec();
             }
+            if ["ENTRY", "BYTE", "WORD", "LOCATION", "TITLE"].iter().any(|k| name.eq_ignore_ascii_case(k))
+                && matches!(self.tokens.get(self.pos + 1).map(|t| &t.kind), Some(TokenKind::LParen))
+            {
+                let kw = name.to_ascii_uppercase();
+                self.advance();
+                return self.parse_paren_directive(&kw);
+            }
             if name.eq_ignore_ascii_case("ORG")
                 || name.eq_ignore_ascii_case("DB")
                 || name.eq_ignore_ascii_case("DW")
@@ -296,33 +308,64 @@ impl<'a> Parser<'a> {
         // Otherwise parse an operand and decide based on what follows.
         let first = self.parse_operand()?;
 
+        // A push list: `A,BC,DE,HL:STK` pushes in the order written.
+        if matches!(self.peek(), TokenKind::Comma) {
+            return self.parse_push_list(first);
+        }
+
         match self.peek() {
             // `src : dst` — possibly a push/pop (`STK`), or the first half of a dual-move
             // exchange `a:b/b:a`.
             TokenKind::Colon => {
                 self.advance();
                 let dst = self.parse_operand()?;
-                // Dual-move exchange: `a:b / b:a`.
-                if matches!(self.peek(), TokenKind::Slash) {
+                // A pop list: `STK:HL,DE,BC,A` pops in the order written.
+                if first == Operand::Reg(Reg::Stk) && matches!(self.peek(), TokenKind::Comma) {
+                    return self.parse_pop_list(dst);
+                }
+                // Dual-move exchange: `a:b/b:a`. Its `/` follows `b` with no blank; after a
+                // blank, `/` starts the next statement, a jump (`0:H /RETURN`).
+                if matches!(self.peek(), TokenKind::Slash) && self.touches_previous() {
                     return self.parse_exchange_tail(first, dst);
                 }
-                // Optional `<F>` annotation: the instruction destroys the flags.
+                // Optional annotation: `<F>` (the instruction destroys the flags) or a using
+                // register, `<L>` (the expansion uses and destroys it).
                 let mut destroys_flags = false;
+                let mut using: Option<Reg> = None;
                 if matches!(self.peek(), TokenKind::Lt) {
                     let sp = self.peek_span();
                     self.advance();
-                    let ok = matches!(self.peek(), TokenKind::Ident(ref n) if n.eq_ignore_ascii_case("F"));
-                    if ok {
-                        self.advance();
+                    match self.peek().clone() {
+                        TokenKind::Ident(ref n) if n.eq_ignore_ascii_case("F") => destroys_flags = true,
+                        TokenKind::Reg(r) if matches!(r, Reg::B | Reg::C | Reg::D | Reg::E | Reg::H | Reg::L | Reg::A) => {
+                            using = Some(r)
+                        }
+                        _ => {
+                            self.error("expected '<F>' or a using register such as '<L>'", sp);
+                            return None;
+                        }
                     }
-                    if !ok || !matches!(self.peek(), TokenKind::Gt) {
-                        self.error("expected '<F>' annotation", sp);
+                    self.advance();
+                    if !matches!(self.peek(), TokenKind::Gt) {
+                        self.error("expected '>' to close the annotation", sp);
                         return None;
                     }
                     self.advance();
-                    destroys_flags = true;
                 }
                 let sp = self.peek_span();
+                if matches!(first, Operand::Field(_)) || matches!(dst, Operand::Field(_)) {
+                    return match field_move(&first, &dst, using) {
+                        Ok(item) => Some(item),
+                        Err(msg) => {
+                            self.error(msg, sp);
+                            None
+                        }
+                    };
+                }
+                if using.is_some() {
+                    self.error("a using register applies only to a field `(HL+n)`", sp);
+                    return None;
+                }
                 match fixed_move(&first, &dst, destroys_flags) {
                     Some(Ok(item)) => Some(item),
                     Some(Err(msg)) => {
@@ -360,8 +403,49 @@ impl<'a> Parser<'a> {
                     self.advance();
                     return Some(Item::CompareReturn { rhs });
                 }
+                if matches!(self.peek(), TokenKind::Ident(ref n) if n.eq_ignore_ascii_case("CALL")) {
+                    return match self.parse_call()? {
+                        Item::Call { target } => {
+                            Some(Item::CompareAction { op: CmpOp::Eq, rhs, action: CondAction::Call(target) })
+                        }
+                        _ => None,
+                    };
+                }
                 let cond = Condition::Compare { lhs: first, rhs };
                 self.parse_block_body(cond)
+            }
+            // `A/=x?`, `A<x?`, `A>=x?` followed by a jump, a return or a call.
+            TokenKind::NotEqual | TokenKind::Lt | TokenKind::GtEq => {
+                let op = match self.peek() {
+                    TokenKind::NotEqual => CmpOp::Ne,
+                    TokenKind::Lt => CmpOp::Lt,
+                    _ => CmpOp::Ge,
+                };
+                let sp = self.peek_span();
+                self.advance();
+                if first != Operand::Reg(Reg::A) {
+                    self.error("only A can be compared", sp);
+                    return None;
+                }
+                let rhs = self.parse_operand()?;
+                self.expect_question()?;
+                let action = if matches!(self.peek(), TokenKind::Slash) {
+                    self.advance();
+                    CondAction::Jump(self.parse_jump_target()?)
+                } else if matches!(self.peek(), TokenKind::Ident(ref n) if n.eq_ignore_ascii_case("RTN")) {
+                    self.advance();
+                    CondAction::Return
+                } else if matches!(self.peek(), TokenKind::Ident(ref n) if n.eq_ignore_ascii_case("CALL")) {
+                    match self.parse_call()? {
+                        Item::Call { target } => CondAction::Call(target),
+                        _ => return None,
+                    }
+                } else {
+                    let sp = self.peek_span();
+                    self.error("expected '/' (jump), 'RTN' or 'CALL(...)' after this comparison", sp);
+                    return None;
+                };
+                Some(Item::CompareAction { op, rhs, action })
             }
             other => {
                 let sp = self.peek_span();
@@ -397,6 +481,14 @@ impl<'a> Parser<'a> {
         self.expect_colon()?;
         let dst = self.parse_operand()?;
 
+        // A label plus or minus a constant into a pair: `TABLE-7:HL` = LXI H,TABLE-7.
+        if let (Operand::Symbol(name), Operand::Imm(n), Operand::Reg(rd)) = (&first, &rhs, &dst) {
+            if is_pair(*rd) && matches!(op, AluOp::Add | AluOp::Sub) {
+                let off = if op == AluOp::Add { *n } else { -*n };
+                return Some(Item::Move { src: Operand::SymbolOffset(name.clone(), off), dst });
+            }
+        }
+
         // 16-bit pair operations: lhs and dst are the same register pair.
         if let (Operand::Reg(r), Operand::Reg(rd)) = (&first, &dst) {
             if is_pair(*r) && r == rd {
@@ -414,6 +506,13 @@ impl<'a> Parser<'a> {
             // rp + 1 : rp  -> INX ;  rp - 1 : rp -> DCX
             (AluOp::Add, Operand::Imm(1)) => Some(Item::IncPair { rp }),
             (AluOp::Sub, Operand::Imm(1)) => Some(Item::DecPair { rp }),
+            // `DE+2:DE` is two INX D: a simple macro, per the user's notes on MOL80.
+            (AluOp::Add, Operand::Imm(n @ 2..=16)) => {
+                Some(Item::Many((0..*n).map(|_| Item::IncPair { rp }).collect()))
+            }
+            (AluOp::Sub, Operand::Imm(n @ 2..=16)) => {
+                Some(Item::Many((0..*n).map(|_| Item::DecPair { rp }).collect()))
+            }
             // HL + rp2 : HL -> DAD rp2
             (AluOp::Add, Operand::Reg(r2)) if rp == Reg::HL && is_pair(*r2) => {
                 Some(Item::AddPair { rp: *r2 })
@@ -442,6 +541,134 @@ impl<'a> Parser<'a> {
         let sp = self.peek_span();
         self.error("dual-move must be a mirrored exchange 'a:b/b:a'", sp);
         None
+    }
+
+    /// `A,BC,DE,HL:STK`, with the first register already parsed and a `,` next.
+    fn parse_push_list(&mut self, first: Operand) -> Option<Item> {
+        let mut regs = vec![first];
+        while matches!(self.peek(), TokenKind::Comma) {
+            self.advance();
+            regs.push(self.parse_operand()?);
+        }
+        self.expect_colon()?;
+        let sp = self.peek_span();
+        if self.parse_operand()? != Operand::Reg(Reg::Stk) {
+            self.error("a register list can only be pushed: `A,BC,DE,HL:STK`", sp);
+            return None;
+        }
+        let mut items = Vec::new();
+        for r in regs {
+            match r {
+                Operand::Reg(rp @ (Reg::A | Reg::BC | Reg::DE | Reg::HL)) => {
+                    items.push(make_move_or_stack(Operand::Reg(rp), Operand::Reg(Reg::Stk)))
+                }
+                other => {
+                    self.error(format!("cannot push {:?} (expected A, BC, DE or HL)", other), sp);
+                    return None;
+                }
+            }
+        }
+        Some(Item::Many(items))
+    }
+
+    /// `STK:HL,DE,BC,A`, with `STK:` and the first register already parsed and a `,` next.
+    fn parse_pop_list(&mut self, first: Operand) -> Option<Item> {
+        let sp = self.peek_span();
+        let mut regs = vec![first];
+        while matches!(self.peek(), TokenKind::Comma) {
+            self.advance();
+            regs.push(self.parse_operand()?);
+        }
+        let mut items = Vec::new();
+        for r in regs {
+            match r {
+                Operand::Reg(rp @ (Reg::A | Reg::BC | Reg::DE | Reg::HL)) => {
+                    items.push(make_move_or_stack(Operand::Reg(Reg::Stk), Operand::Reg(rp)))
+                }
+                other => {
+                    self.error(format!("cannot pop {:?} (expected A, BC, DE or HL)", other), sp);
+                    return None;
+                }
+            }
+        }
+        Some(Item::Many(items))
+    }
+
+    /// `ENTRY('name')`, `ENTRY(n)`, `BYTE(...)`, `WORD(...)`, `LOCATION(addr)`, with the
+    /// keyword consumed and `(` next.
+    fn parse_paren_directive(&mut self, kw: &str) -> Option<Item> {
+        let sp = self.peek_span();
+        self.advance(); // '('
+        let mut args: Vec<TokenKind> = Vec::new();
+        loop {
+            match self.peek().clone() {
+                TokenKind::RParen => {
+                    self.advance();
+                    break;
+                }
+                TokenKind::Comma => {
+                    self.advance();
+                }
+                TokenKind::Eol | TokenKind::Eof => {
+                    self.error(format!("{}( is not closed", kw), sp);
+                    return None;
+                }
+                k => {
+                    self.advance();
+                    args.push(k);
+                }
+            }
+        }
+        let number = |k: &TokenKind| -> Option<i64> {
+            match k {
+                TokenKind::Num(n) | TokenKind::Var(n) => Some(*n),
+                TokenKind::Ext(s) if s.chars().count() == 1 => s.chars().next().map(|c| c as i64),
+                _ => None,
+            }
+        };
+        match (kw, args.as_slice()) {
+            // `TITLE('module name')`: names the module on the listing; no code.
+            ("TITLE", [TokenKind::Ext(_)]) => Some(Item::Empty),
+            ("ENTRY", [TokenKind::Ext(name)]) => Some(Item::Entry { name: name.clone() }),
+            ("ENTRY", [TokenKind::Num(n @ 0..=7)]) => Some(Item::Interrupt { level: *n as u8 }),
+            ("LOCATION", [k]) if number(k).is_some_and(|n| (0..=0xFFFF).contains(&n)) => {
+                Some(Item::Org { addr: number(k).unwrap() as u16 })
+            }
+            ("BYTE", list) if !list.is_empty() => {
+                let mut items = Vec::new();
+                for k in list {
+                    match (number(k), k) {
+                        (Some(n), _) if (-128..=255).contains(&n) => items.push(DataItem::Byte(n as u8)),
+                        (None, TokenKind::Str(s)) => items.push(DataItem::Str(s.clone())),
+                        _ => {
+                            self.error(format!("BYTE takes bytes and strings, not {:?}", k), sp);
+                            return None;
+                        }
+                    }
+                }
+                Some(Item::DefineBytes { items })
+            }
+            ("WORD", list) if !list.is_empty() => {
+                let mut values = Vec::new();
+                for k in list {
+                    match number(k) {
+                        Some(n) if (-32768..=0xFFFF).contains(&n) => values.push(n as u16),
+                        _ => {
+                            self.error(format!("WORD takes numbers, not {:?}", k), sp);
+                            return None;
+                        }
+                    }
+                }
+                Some(Item::DefineWords { values })
+            }
+            _ => {
+                self.error(
+                    format!("unsupported {}(...): expected ENTRY('name'), ENTRY(0..7), BYTE(...), WORD(...) or LOCATION(addr)", kw),
+                    sp,
+                );
+                None
+            }
+        }
     }
 
     fn expect_colon(&mut self) -> Option<()> {
@@ -733,6 +960,19 @@ impl<'a> Parser<'a> {
                 self.advance();
                 Some(Operand::Flag(f))
             }
+            TokenKind::Field(n) => {
+                self.advance();
+                Some(Operand::Field(n))
+            }
+            TokenKind::AtSym(name) => {
+                self.advance();
+                Some(Operand::DirectSym(name))
+            }
+            // `'A'`: a character constant.
+            TokenKind::Ext(s) if s.chars().count() == 1 => {
+                self.advance();
+                Some(Operand::Imm(s.chars().next().unwrap() as i64))
+            }
             other => {
                 let sp = self.peek_span();
                 self.error(format!("expected an operand, found {:?}", other), sp);
@@ -746,6 +986,24 @@ impl<'a> Parser<'a> {
             TokenKind::Ident(name) => {
                 self.advance();
                 Some(JumpTarget::Label(name))
+            }
+            // `CALL('name')`: an external entry point.
+            TokenKind::Ext(name) => {
+                self.advance();
+                Some(JumpTarget::External(name))
+            }
+            // `/('name')`: the same after a jump's `/`.
+            TokenKind::LParen
+                if matches!(self.tokens.get(self.pos + 1).map(|t| &t.kind), Some(TokenKind::Ext(_)))
+                    && matches!(self.tokens.get(self.pos + 2).map(|t| &t.kind), Some(TokenKind::RParen)) =>
+            {
+                self.advance();
+                let name = match self.advance().kind {
+                    TokenKind::Ext(n) => n,
+                    _ => unreachable!(),
+                };
+                self.advance();
+                Some(JumpTarget::External(name))
             }
             TokenKind::Num(n) => {
                 self.advance();
@@ -762,6 +1020,32 @@ impl<'a> Parser<'a> {
 
 fn is_pair(r: Reg) -> bool {
     matches!(r, Reg::BC | Reg::DE | Reg::HL | Reg::SP)
+}
+
+/// `(HL+n):r` or `r:(HL+n)`, optionally with a using register (`A:(HL+3)<L>`).
+fn field_move(src: &Operand, dst: &Operand, using: Option<Reg>) -> Result<Item, String> {
+    let (load, reg, off) = match (src, dst) {
+        (Operand::Field(n), Operand::Reg(r)) => (true, *r, *n),
+        (Operand::Reg(r), Operand::Field(n)) => (false, *r, *n),
+        _ => return Err("a field `(HL+n)` moves to or from a register".to_string()),
+    };
+    if !(0..=255).contains(&off) {
+        return Err(format!("field offset {} out of range (0..255)", off));
+    }
+    let byte_reg = matches!(reg, Reg::A | Reg::B | Reg::C | Reg::D | Reg::E | Reg::H | Reg::L);
+    let pair_reg = matches!(reg, Reg::BC | Reg::DE | Reg::HL);
+    match using {
+        Some(Reg::L) if byte_reg && reg != Reg::L && reg != Reg::H => {}
+        Some(u) => {
+            return Err(format!(
+                "a using register must be L, and the field register a byte register other than H and L (got <{:?}> with {:?})",
+                u, reg
+            ))
+        }
+        None if byte_reg || pair_reg => {}
+        None => return Err(format!("cannot move {:?} to or from a field", reg)),
+    }
+    Ok(Item::FieldMove { load, reg, offset: off as u8, using })
 }
 
 /// Moves that are really fixed opcodes [CONFIRMED from scan]. Returns None for ordinary moves.

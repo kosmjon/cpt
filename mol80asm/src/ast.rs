@@ -103,6 +103,49 @@ pub enum Item {
     /// `A+FC+n:A` = ACI n (206), `A-FC-n:A` = SBI n (222); `A-FC-r:A` = SBB r (152..159) by
     /// symmetry [VERIFY].
     CarryAlu { subtract: bool, rhs: Operand },
+
+    // --- forms from the real listing page (`mol80_0001.pdf`) and the user's notes ---
+    /// Several instructions from one statement: a push/pop list (`A,BC,DE,HL:STK`,
+    /// `STK:HL,DE,BC,A`) or a repeated increment (`HL+3:HL` = three INX H).
+    Many(Vec<Item>),
+    /// `ENTRY('name')`: an external entry point at the next instruction. Other modules call
+    /// it as `CALL('name')`. [CONFIRMED from a listing page]
+    Entry { name: String },
+    /// `ENTRY(n)`, n = 0..7: the next instruction is the handler for RST n, and the
+    /// assembler puts `JMP handler` in the restart vector at 8n. [form from the user's notes;
+    /// that it fills the vector is our assumption]
+    Interrupt { level: u8 },
+    /// A comparison of A followed by an action: `A/=0? /X`, `A<4? RTN`, `A=3? CALL(X)`.
+    /// (`A=x? /X` and `A=x? RTN` keep their own items, CompareJump and CompareReturn.)
+    CompareAction { op: CmpOp, rhs: Operand, action: CondAction },
+    /// A field of a work block: `(HL+n):r` loads, `r:(HL+n)` stores.
+    ///   * With a using register, `A:(HL+3)<L>` is `n:L` then the move through (HL) (the
+    ///     block is page-aligned). [CONCEPT CONFIRMED by the user]
+    ///   * Without one, it calls the CPT run-time field routine for r through its vector
+    ///     at 0070H-00A9H, followed by the byte n; all registers are kept. [HYPOTHESIS: how
+    ///     the CPT code is built; see `codegen::FIELD_VECTORS`]
+    FieldMove { load: bool, reg: Reg, offset: u8, using: Option<Reg> },
+}
+
+/// The comparisons of A that can precede an action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CmpOp {
+    /// `A=x?`: Z set.
+    Eq,
+    /// `A/=x?`: Z clear. [CONFIRMED from a listing page]
+    Ne,
+    /// `A<x?`: unsigned less, carry set. [our convention]
+    Lt,
+    /// `A>=x?`: unsigned greater or equal, carry clear. [our convention]
+    Ge,
+}
+
+/// What a comparison of A does when it holds.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CondAction {
+    Jump(JumpTarget),
+    Return,
+    Call(JumpTarget),
 }
 
 /// An item in a `DB` directive: a single byte value or a string (each char becomes a byte).
@@ -128,6 +171,13 @@ pub enum Operand {
     /// A direct memory address (a `VAR` symbol): `s:A`=LDA, `A:s`=STA, `s:HL`=LHLD, `HL:s`=SHLD.
     /// [VERIFY] spelling; opcodes 58/50/42/34 decimal.
     Direct(i64),
+    /// `(NAME)`: the memory at a label's address: `(X):A`=LDA, `A:(X)`=STA, `(X):HL`=LHLD,
+    /// `HL:(X)`=SHLD. [our convention: on the real listing a bare label is its address]
+    DirectSym(String),
+    /// A label plus or minus a constant, as an immediate: `TABLE-7:HL` = LXI H,TABLE-7.
+    SymbolOffset(String, i64),
+    /// `(HL+n)` (only in a `FieldMove`).
+    Field(i64),
 }
 
 /// Target of a jump: an address, a label, or (future) an expression.
@@ -135,6 +185,10 @@ pub enum Operand {
 pub enum JumpTarget {
     Label(String),
     Addr(i64),
+    /// `'name'`: an external entry point (`ENTRY('name')` in some module). A call goes
+    /// through the name's jump-table slot if a module has one (`/('name')`), otherwise
+    /// straight to the entry.
+    External(String),
 }
 
 /// Arithmetic/logical operators targeting A.

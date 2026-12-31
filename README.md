@@ -33,7 +33,15 @@ cargo run -- --asm examples/sample.mol       # transpile to standard 8080 assemb
 cargo run -- --tokens examples/sample.mol    # token stream
 cargo run -- --ast examples/sample.mol       # parsed AST
 cargo run -- --bin out.bin examples/sample.mol   # write a raw binary image
+cargo run -- --entries ../mt/MTDEFS.MOL ../mt/MTVECT.MOL ../mt/MTCORE.MOL ../mt/MTSERV.MOL
+                                             # several modules into one image
 ```
+
+It also accepts the forms on a real MOL80 listing page (`;` before the comment, several
+statements per line, `ENTRY('name')`, `CALL('name')`, push/pop lists, `A/=x?`, `"NAME"`
+equates); see "Forms from the real listing page" in `.kiro/specs/mol80-assembler/requirements.md`.
+`mt/` is the CPT's Multitasking Monitor re-created in that style; it assembles to the same
+bytes as the real program disk (`mt/README.md`).
 
 Implemented (the MOL80 "Layer 1" primitives that map one-to-one to 8080 opcodes, plus a few
 multi-instruction forms):
