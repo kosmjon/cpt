@@ -1221,8 +1221,8 @@ is the disks' operation 0 isn't known.
   | 2–3 | **logical sector of the module, big-endian** |
   | 4 | **bank byte**: 0 = bank 0, b = block b − 1 (`OUT 03H`) |
   | 5–6 | **function-table address** (the segment map's "table") |
-  | 7 | a byte (01 for segment 36H, otherwise 00) |
-  | 8–9 | a second address, probably the module's bank-0 data area [HYPOTHESIS] |
+  | 7 | **the data area's bank** (0 = bank 0; else the module's own bank) [CONFIRMED, below] |
+  | 8–9 | **the data area's address**: the module's RAM, its relocation base for types 2/3 [CONFIRMED, below] |
   | 10 | **segment number**: must equal the module header's +4, or it's error 6 |
   | 11 | **format flag**: must equal the header's +5 (01 for normal modules), or it's error 6 |
 
@@ -1231,6 +1231,92 @@ is the disks' operation 0 isn't known.
   - Every other entry's sector holds that segment's module, e.g. 05 → 60, 23 → 259,
     29 → 337, 3D → 453, 2B → 875.
   - Segment 30 (1EH) isn't in the map.
+  - On cpt.img, segments 01 and 02 do have headers (formats 5 and 2). Segment 36H is format 3;
+    the rest are 1.
+
+### How modules are stored and placed **[CONFIRMED: all 33 modules of cpt.img's operation 0 reproduced byte for byte]**
+
+`python tools/cptmods.py disk/cpt.img 0 disk/mem0.bin` lists an operation's modules and loads
+each one the way stage 3 does, comparing it with a dump taken as start-up begins
+(`cpt-run --cpt-boot disk/cpt.img 40000000 0x0D98 40000 disk/mem0.bin`).
+
+**On the disk.** After track 0 (the filing system) and track 1 (boot, stage 2, stage 3 and
+the operation table), the modules start at logical 32 (track 2). Each is a run of consecutive
+logical sectors (with the filing system's skew), one module per segment, mostly in segment
+order. Some segments have more than one copy: segment 04 at logical 58 and 528, and segment 25
+at 314 (used by operation 1) and 532 (operation 0). An operation's load map picks which copy
+it uses.
+
+A module's sectors hold, in order:
+- **A 20-byte header:**
+
+  | Offset | Contents |
+  |---|---|
+  | +0–3 | `00 00 00 00` |
+  | +4, +5 | segment, format (must match the load map) |
+  | +6–7 | image length (code) |
+  | +8–10 | overwritten by the load map's data bank and address (on the disk `06 xx 53`) |
+  | +11–12 | the size of the module's data area (RAM it needs) |
+  | +14 | number of functions |
+  | +15 | sectors in all; +16 of them are relocation sectors |
+  | +17 | **the bank it needs**: 0, 1, 2, or FFH = any |
+  | +18 | FFH: its data area goes in its own bank, after its code; 00: in bank 0 |
+  | +19 | number of jump-table entries that follow, 3 bytes each: an index and an offset |
+- **The image**: the function table's entries (offsets from the code's start; FFxxH = none),
+  then the code. It starts in the header sector, after the jump-table entries, and runs on into
+  the following sectors.
+- **Relocation sectors**, the module's last ones: 3-byte records (type, offset from the code's
+  start); a type of 6 or more ends the sector. Types 0/1 add the code's address, 2/3 the data
+  area's, 4/5 0040H. An odd type adds the base to a word; an even type adds the base's low byte
+  to a byte.
+
+**In memory.** The module isn't built for a fixed address. The loader (61ACH) selects the load
+map's bank (`OUT 03H`, bank − 1), then:
+- copies header bytes +4 to +14 to the 11 bytes ending at the function-table address, so each
+  module in memory starts with its own header and the function count at the table address;
+- copies the image right after it (the code starts at table + 1 + 2 × functions);
+- adds the code's address to every function entry;
+- applies the relocations with the three bases;
+- writes `JMP` into the jump-table slots. Index k ≥ 8 is the slot at 28H + 3k (k = 8 is 0040H).
+  Segment 01's entries with k < 8 are the RST vectors (0010H…0038H) [how that case is coded
+  isn't traced: segment 01 is format 5].
+  - Segment 01 fills 0040H–006AH (the Monitor's core, start-up, far call) and 00C1H/00C4H.
+  - Segment 02 fills 005EH–0067H.
+  - Segment 05 fills the field routines at 0070H–00A9H and the tables at 00B8H–0139H.
+  - Only bank-0 modules may have entries (otherwise error 3).
+
+  Then it fills the segment table at 0174H from the load map.
+
+**Which bank, and where: decided when the operation is built, not at load time.** The module
+only says which bank it needs (+17) and how much data it needs. The load map gives the bank,
+the function-table address and the data-area address, and the loader just follows it. The same
+module, read from the same sectors, is placed differently in cpt.img's two operations:
+
+| Segment | Needs | Operation 0 | Operation 1 |
+|---|---|---|---|
+| 23 (the editor) | any | bank 3, B23EH | bank 1, CE1AH |
+| 0C (the filer) | any | bank 3, 800BH | bank 2, C4DCH |
+| 09 | any | bank 3, EF35H, data F1A8H in bank 3 | bank 1, FBCBH, data FE3EH in bank 1 |
+| 13 | bank 2 | bank 2, 8459H | bank 2, 800BH |
+| 28 | bank 1 | bank 1, 9FFAH | bank 1, 9F4CH |
+| 00, 01, 02, 04, 05, 07 | bank 0 | the same in both | |
+
+Every module needing bank 1 or 2 stays in that bank in both operations; the "any" ones move.
+Within a bank the modules are packed end to end from 800BH: each function table is 11 bytes
+(the copied header) after the previous module's last byte. In operation 1's bank 1: 0A
+800BH–8442H, 0B 844DH–865EH, 12 8669H–9363H, 14 936EH–9952H, and so on up to 09, which ends
+at FE3DH. (800BH is 8000H plus the first module's 11 header bytes.)
+The bank-0 data areas are packed one after another (1D9EH, 1DAEH, 1DCAH, …, each the previous
+one plus its size), so the build allocates them too. This fits "BUILD AN OPERATION" in the OP
+documents: an operation is a choice of modules, and building it fixes their places [HYPOTHESIS
+that that's the build step that writes the load map].
+
+**Start-up code is overwritten later.** Segment 03 (needed only at start-up) is loaded into
+bank 0 at 26B6H–3BBEH (code and data). At first the page pool is set up just above it (016FH =
+3BBFH, 2441H bytes, up to 6000H). After the write that marks segment 03 not present
+(26F7H, 42.6M cycles), the pool is set up again from 26BBH (016FH = 26BBH, up to 4F00H). So
+segment 03's space becomes pages [the second setup's caller, block 2 C6ECH, isn't traced].
+
 - **The segment check means a module can only be loaded as its own segment.** The utility
   module (header segment 1EH) can only be segment 30.
 - **How the main program starts:**

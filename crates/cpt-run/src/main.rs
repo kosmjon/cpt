@@ -22,10 +22,13 @@
 //!           [--watch-io <ports, e.g. 42-45,60>]... [--watch-io-max <lines>]
 //!           [--printer-status <hex>] [--printer-log <out>] [--printer-text <out>]
 //!           [--serial-listen <addr> [--serial-raw]] [--serial-in "<script>"]
-//!           [--serial-in-at <cycle>] [--live]
+//!           [--serial-in-at <cycle>] [--live] [--program]
 //!                                          Boot a real CPT program disk on the real hardware
 //!                                          model, type a key script into it (see
 //!                                          `key_schedule`), and print the decoded screen.
+//!                                          With --program, <image> is instead a program
+//!                                          (up to 32K) run from 0000H with no disk, e.g. the
+//!                                          MT demo in mt/.
 //!                                          Example: --keys "Hello{14}world" types two lines.
 //!                                          The serial port (8251 at 4AH/4BH) can be a Telnet
 //!                                          server for a terminal (--serial-listen; raw TCP
@@ -125,6 +128,8 @@ fn cpt_boot_command(args: &[String]) -> Result<(), String> {
     let mut keys_at: u64 = 30_000_000;
     let mut screen_at: Vec<u64> = Vec::new();
     let mut profile = false;
+    // --program: the "image" is a program for the CPT hardware, run from 0000H (no disk).
+    let mut program = false;
     let mut brk_after: u64 = 0;
     // The serial port (8251 at 4AH/4BH): a terminal over TCP, and/or scripted input.
     let mut serial_listen: Option<String> = None;
@@ -179,6 +184,7 @@ fn cpt_boot_command(args: &[String]) -> Result<(), String> {
             "--keys-at" => keys_at = it.next().ok_or("--keys-at needs a cycle count")?
                 .parse().map_err(|_| "invalid --keys-at")?,
             "--profile" => profile = true,
+            "--program" => program = true,
             "--brk-after" => brk_after = it.next().ok_or("--brk-after needs a cycle count")?
                 .parse().map_err(|_| "invalid --brk-after")?,
             "--screen-at" => screen_at.push(it.next().ok_or("--screen-at needs a cycle count")?
@@ -219,7 +225,12 @@ fn cpt_boot_command(args: &[String]) -> Result<(), String> {
     // 32K * (1 + blocks)), for offline disassembly.
     let mem_out: Option<String> = args.get(4).cloned();
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {}", path, e))?;
-    let mut sys = CptSystem::boot(&bytes, op_delay).map_err(|e| format!("{}: {}", path, e))?;
+    let mut sys = if program {
+        CptSystem::boot_program(&bytes)
+    } else {
+        CptSystem::boot(&bytes, op_delay)
+    }
+    .map_err(|e| format!("{}: {}", path, e))?;
     if let Some(p) = &disk2 {
         let b = std::fs::read(p).map_err(|e| format!("cannot read {}: {}", p, e))?;
         let geom = cpt_machine::cpt_floppy::cpt_geometry();
@@ -553,6 +564,10 @@ fn cpt_boot_command(args: &[String]) -> Result<(), String> {
             }
         }
         m.mem.select_block(keep);
+        // A program without a CPT print-wheel table sends ASCII codes as character words.
+        if wheel.is_none() && program {
+            wheel = Some((0, cpt_machine::PrintWheel::ascii()));
+        }
         match wheel {
             Some((b, w)) if log.iter().any(|c| c.strobe & cpt_machine::cpt_printer::STROBE_CHARACTER != 0) => {
                 let text = cpt_machine::cpt_printer::render_text(&log, &w);

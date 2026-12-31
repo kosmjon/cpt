@@ -10,6 +10,7 @@ and assemble to the same bytes: all 1,244 of them match the system's memory as l
 | `MTVECT.MOL` | The jump table every program calls the Monitor through | 0040H–006FH |
 | `MTCORE.MOL` | Page pool, task switch, clock interrupt, resources, task exit/link, bank select, task start | 0F72H–12DDH, 14F0H–1507H |
 | `MTSERV.MOL` | Alert, trap, STOP check, wait | 151AH–1631H, 1690H–169BH |
+| `DEMOVEC.MOL`, `DEMO.MOL` | A demo system built on the Monitor (below) | 0000H–0037H, 1700H–18ADH |
 
 ```
 cargo run -p mol80asm -- --entries mt/MTDEFS.MOL mt/MTVECT.MOL mt/MTCORE.MOL mt/MTSERV.MOL
@@ -49,6 +50,48 @@ marked * are invented.
 | 0067H | 15DEH | MTSTOP | check STOP flag A (at 04F1H + A): wait while STOP is pending, then return 0 resume or 1 cancel |
 | 006AH | 10F2H | MTPOOL* | set up the page pools (start-up) |
 | 004FH, 0055H, 006DH | | | unused: `RET` |
+
+## A system of its own: the demo
+
+`DEMOVEC.MOL` and `DEMO.MOL` build a small system on the Monitor with no CPT program at all.
+The main program sets up the page pool and the 100 Hz clock and makes itself the first task
+(MTINIT). It then starts three tasks:
+- **a beeper**, which sounds alert 1 three times a second apart (MTALERT, MTWAIT);
+- **two writers**, which print three lines each. They share the printer through a resource
+  byte (MTRESOURCE) and give the processor away (MTBREAK) after each line, so their lines
+  alternate.
+
+Each task ends by returning, and MTEXIT frees its stack page. When all three have ended, the
+main program prints a last line and sounds alert 3.
+
+```
+cargo run --release -p mol80asm -- --bin demo.bin mt/MTDEFS.MOL mt/DEMOVEC.MOL mt/MTVECT.MOL mt/MTCORE.MOL mt/MTSERV.MOL mt/DEMO.MOL
+cargo run --release -p cpt-run -- --cpt-boot demo.bin 30000000 --program
+```
+
+`--program` runs a binary on the emulated CPT hardware from 0000H, with no disk. Its report
+shows the speaker's tones and the printout; with no print-wheel table in memory, the
+characters are taken as ASCII. `cargo test -p cpt-run --test mt_demo` checks both: the
+alternating lines, and the four alerts.
+
+**What the Monitor needs from a system**, so it could run on other 8080 hardware:
+- **A clock on RST 7**, ideally 100 Hz (MTWAIT counts 100 ticks to the second), acknowledged
+  by writing 80H to port 00H. On another machine, change MTTICK's acknowledge.
+- **RAM at fixed addresses**: 04A3H–04A9H (the tick count, the bank, the running task),
+  04F1H–04FAH (STOP flags, only if MTSTOP is used), 016CH–016EH (bank pool set-up; zero means
+  no bank pools), and its own code and storage at 0040H–006FH, 0F72H–169BH.
+- **Bank select on port 03H**, used by MTBREAK, MTEXIT and MTBANK. With everything in bank 0,
+  it always writes 0. A machine without banks needs nothing there, or the `OUT`s removed.
+- **The 8253's counter 0 on a speaker** (ports 1CH/1FH), for MTALERT only.
+- **The field routines at 0070H–00A9H** (segment 05 on the CPT), but only for the bank pools.
+  With the configuration at zero they are never called, so the demo doesn't have them.
+- **Task code at MTSTART (1257H) or above**. The clock never switches a task out below it, so
+  code below it runs without being interrupted by another task. That's how MTRESOURCE's
+  test-and-set works without `DI`.
+
+What it doesn't give: priorities, waiting queues (every wait polls by calling MTBREAK), and
+interrupt-driven wake-ups. An interrupt handler can only set a byte that a task polls, as the
+keyboard interrupt does with the STOP flags.
 
 ## How it works (what the source shows)
 

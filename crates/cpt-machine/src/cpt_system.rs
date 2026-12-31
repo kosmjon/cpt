@@ -88,10 +88,27 @@ impl CptSystem {
     pub fn boot_disk(disk: DiskImage, read_delay: u32) -> CptSystem {
         let mut boot_sector = [0u8; 256];
         disk.read_block(16, &mut boot_sector);
+        CptSystem::with_bank0(Some(disk), read_delay, &boot_sector)
+    }
 
+    /// Run a program on the CPT hardware instead of booting a disk: `program` is copied to
+    /// bank 0 from 0000H (at most 32K) and runs from 0000H, with no disk in either drive.
+    /// For programs written for the hardware, such as the Multitasking Monitor demo (`mt/`).
+    pub fn boot_program(program: &[u8]) -> Result<CptSystem, String> {
+        if program.len() > crate::memory::BANK_SIZE {
+            return Err(format!("the program is {} bytes; bank 0 holds {}", program.len(),
+                crate::memory::BANK_SIZE));
+        }
+        Ok(CptSystem::with_bank0(None, READ_DELAY_CYCLES, program))
+    }
+
+    /// The CPT machine with its devices, `bank0` loaded at 0000H, about to run from 0000H.
+    fn with_bank0(disk: Option<DiskImage>, read_delay: u32, bank0: &[u8]) -> CptSystem {
         let mut machine = Machine::new(MachineConfig::cpt_real());
         let mut fdc = CptFloppy::new();
-        fdc.mount(0, disk);
+        if let Some(disk) = disk {
+            fdc.mount(0, disk);
+        }
         fdc.op_delay_cycles = read_delay;
         let fdc_dev = machine.device_count();
         machine.attach_device(Box::new(fdc));
@@ -115,7 +132,7 @@ impl CptSystem {
         let printer = machine.device_count();
         machine.attach_device(Box::new(CptPrinter::cpt()));
 
-        machine.mem.load_bank0(0, &boot_sector);
+        machine.mem.load_bank0(0, bank0);
         let mut cpu = Cpu::new();
         cpu.pc = 0;
         let frame = FrameLatch { bytes: Box::new([0; crate::memory::BANK_SIZE]), at: None, pending: None };

@@ -249,6 +249,12 @@ impl PrintWheel {
         })
     }
 
+    /// A wheel whose character words are the ASCII codes (20H-7EH): for programs that drive
+    /// the printer directly and have no CPT print-wheel table, such as the MT demo (`mt/`).
+    pub fn ascii() -> PrintWheel {
+        PrintWheel { chars: (0x20u8..=0x7E).map(|c| (c as u16, c)).collect() }
+    }
+
     /// The character code a character word strikes. A word not in the table is tried with bit
     /// 11 flipped, which the driver sets for bold [HYPOTHESIS].
     pub fn code_for(&self, word: u16) -> Option<u8> {

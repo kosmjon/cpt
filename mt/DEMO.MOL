@@ -1,0 +1,145 @@
+       TITLE('MT DEMO');
+*
+*  A small system built on the Multitasking Monitor: no CPT program, just the MT
+*  modules, the restart vectors (DEMOVEC.MOL) and this main program.
+*
+*      mol80asm --bin demo.bin MTDEFS.MOL DEMOVEC.MOL MTVECT.MOL MTCORE.MOL
+*               MTSERV.MOL DEMO.MOL
+*      cpt-run --cpt-boot demo.bin 30000000 --program
+*
+*  The main program sets up the page pool and the 100 Hz clock, makes itself
+*  the first task, and starts three more:
+*    BEEPER  sounds alert 1 three times, a second apart (MTALERT, MTWAIT).
+*    WRITER  twice, each printing three lines.  They share the printer through
+*            a resource byte (MTRESOURCE), one line at a time, so their lines
+*            alternate on the paper.
+*  Each task ends by returning (MTEXIT frees its stack page).  When all three
+*  are done the main program prints a last line, sounds alert 3 and idles.
+*
+*  What the Monitor needs from the system: RST 7 from a 100 Hz clock,
+*  acknowledged by writing 80H to port 00H; bank select on port 03H (unused
+*  here: everything is in bank 0); RAM at 04A3H-04A9H and 04F1H-04FAH; and the
+*  bank pool configuration at 016CH-016EH, which is zero here (no bank pools).
+*  Task code must be at MTSTART (1257H) or above to be switched out.
+*
+* ---- EQUATES.
+*
+       STKTOP==0F00.H;                The main program's stack.
+       POOL==2000.H;                  The page pool: 2000H-3FFFH.
+       POOLSZ==2000.H;
+       PITCT2==1E.H;                  8253 counter 2: the clock.
+       PRCTL==42.H;                   Printer A: control (out),
+       PRDATA==43.H;                  data (out) and status (in).
+       PRIDLE==41.H;                  The control register at rest.
+       PRCHR==49.H;                   Pulses: strike a character,
+       PRMOVE==51.H;                  move the carriage,
+       PRFEED==61.H;                  feed the paper,
+       PRREST==0C1.H;                 restore.
+       NTASK==3;                      Tasks the main program waits for.
+*
+       LOCATION(1700.H);
+*
+* ---- THE MAIN PROGRAM.
+*
+       ENTRY('DEMO');
+DEMO   0:FI "STKTOP":SP;              Interrupts off, a stack.
+       "POOL":HL "POOLSZ":BC;         Pages for the tasks' stacks.
+       CALL('MTPOOL');
+       5:A CALL('MTINIT');            Become the first task (5 ticks).
+       0B4.H:A A:PORT("PITCTL");      Counter 2: rate generator,
+       20.H:A A:PORT("PITCT2");       20000 = 4E20H: 100 Hz on RST 7.
+       4E.H:A A:PORT("PITCT2");
+       1:FI;
+       0:HL "PRREST":A CALL(PRCMD);   Restore the printer.
+       BEEPER:DE 0:HL 5:A 0:BC;       Start the tasks: entry in DE,
+       CALL('MTSTART');               parameter in HL, slice in A,
+       WRITER:DE MSG1:HL 5:A 0:BC;    BC=0: give it a stack page.
+       CALL('MTSTART');
+       WRITER:DE MSG2:HL 5:A 0:BC;
+       CALL('MTSTART');
+MAINW  CALL(YIELD) (DONE):A;          Wait for all three to end.
+       A<"NTASK"? /MAINW;
+       MSG3:DE CALL(WRTEXT);          Print the last line,
+       3:A CALL('MTALERT');           sound the error beep
+MAINH  WAIT /MAINH;                   and idle.
+*
+* ---- BEEPER: SOUND ALERT 1 THREE TIMES, A SECOND APART.
+*
+BEEPER 3:B;
+BP1    1:A CALL('MTALERT');           A task of its own plays it.
+       0100.H:HL CALL('MTWAIT');      1 second; the others run.
+       B-1:B FZ=0? /BP1;
+       DONE:HL (HL)+1:(HL);           (One instruction: no race.)
+       RTN;                           The task ends.
+*
+* ---- WRITER: PRINT THE TEXT AT HL (STARTED BY MTSTART WITH HL).
+*
+WRITER DE:HL/HL:DE CALL(WRTEXT);
+       DONE:HL (HL)+1:(HL);
+       RTN;
+*
+* ---- WRTEXT: PRINT THE TEXT AT DE.  LINES END WITH 0DH; 0 ENDS IT.
+*
+*  Each line is printed holding the printer's resource byte, then the
+*  processor is given away, so another writer waiting for the printer gets the
+*  next line.
+*
+WRTEXT PRLOCK:HL 0:A;                 Take the printer.
+       CALL('MTRESOURCE');
+       0:C;                           C = the column.
+WRCHR  (DE):A DE+1:DE;
+       A=13? /WREOL;
+       A:L 0:H "PRCHR":A;             Strike it,
+       CALL(PRCMD);
+       6:HL "PRMOVE":A CALL(PRCMD);   move one column (6/60 inch),
+       C+1:C 1:HL CALL('MTWAIT');     and wait a tick, like a real
+       /WRCHR;                        printer's speed.
+WREOL  DE:STK C:L 0:H H:D L:E;        Carriage back 6 x C units:
+       HL*2:HL HL+DE:HL HL*2:HL;      HL = 6C,
+       STK:DE H:A A+4:A A:H;          400H = to the left.
+       "PRMOVE":A CALL(PRCMD);
+       8:HL "PRFEED":A CALL(PRCMD);   One line (8/48 inch).
+       PRLOCK:HL 2:A;                 Free the printer and let the
+       CALL('MTRESOURCE');            others run.
+       CALL(YIELD);
+       (DE):A 0:FC<F> FZ=0? /WRTEXT;
+       RTN;
+*
+* ---- PRCMD: SEND PRINTER COMMAND A (A PULSE) WITH THE 12-BIT WORD IN HL.
+*
+*  Waits, giving the processor away, for the status bits the command needs:
+*  bit 7 (ready) for restore, bit 6 (wheel) for a character, 4 and 2 for the
+*  others.  Keeps BC, DE and HL.
+*
+PRCMD  BC:STK A:B 14.H:C;             B = the pulse, C = the bits.
+       A=49.H? (40.H:C);
+       A=0C1.H? (80.H:C);
+PRW    PORT("PRDATA"):A A+*C:A;
+       A=C? /PRGO;
+       CALL(YIELD) /PRW;
+PRGO   H:A A:PORT("PRDATA");          The word, high byte first,
+       L:A A:PORT("PRDATA");
+       B:A A:PORT("PRCTL");           the pulse,
+       "PRIDLE":A A:PORT("PRCTL");    and back to rest.
+       STK:BC;
+       RTN;
+*
+* ---- YIELD: MTBREAK, KEEPING THE REGISTERS (MTBREAK KEEPS NONE).
+*
+YIELD  A,BC,DE,HL:STK CALL('MTBREAK');
+       STK:HL,DE,BC,A;
+       RTN;
+*
+* ---- DATA.
+*
+DONE   BYTE(0);                       Tasks that have ended.
+PRLOCK BYTE(0);                       The printer's resource byte.
+MSG1   BYTE("TASK 1, LINE 1: ");
+       BYTE("HELLO FROM MT",13);
+       BYTE("TASK 1, LINE 2",13);
+       BYTE("TASK 1, LINE 3",13,0);
+MSG2   BYTE("task 2, line 1: ");
+       BYTE("sharing the printer",13);
+       BYTE("task 2, line 2",13);
+       BYTE("task 2, line 3",13,0);
+MSG3   BYTE("ALL TASKS ENDED.",13,0);

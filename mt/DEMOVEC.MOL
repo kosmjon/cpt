@@ -1,0 +1,28 @@
+*
+*  DEMOVEC -- the restart vectors of the MT demo (see DEMO.MOL).
+*
+*  RST 0 is the reset: it starts the demo.  RST 7, the clock, is the Monitor's
+*  (MTCORE's ENTRY(7) puts its JMP at 0038H).  The others only re-enable
+*  interrupts: the emulated CPT raises RST 6 (the display retrace) 60 times a
+*  second whatever the program does, and the demo uses nothing else.
+*
+       LOCATION(0);
+       /('DEMO');                     Reset: the demo's main program.
+       LOCATION(8.H);
+       1:FI;                          RST 1.
+       RTN;
+       LOCATION(10.H);
+       1:FI;                          RST 2.
+       RTN;
+       LOCATION(18.H);
+       1:FI;                          RST 3.
+       RTN;
+       LOCATION(20.H);
+       1:FI;                          RST 4.
+       RTN;
+       LOCATION(28.H);
+       1:FI;                          RST 5.
+       RTN;
+       LOCATION(30.H);
+       1:FI;                          RST 6: the display retrace.
+       RTN;
