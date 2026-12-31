@@ -1,0 +1,3 @@
+* Link script: the loader runs at 0100H; it jumps to the BIOS at BIOSBASE.
+ORIGIN 256;
+LOCATION 'CPM BIOS ENTRY' 0FA00.H;

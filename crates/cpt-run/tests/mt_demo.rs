@@ -7,21 +7,18 @@
 use cpt_machine::cpt_printer::{render_text, CptPrinter};
 use cpt_machine::{CptSystem, Pit8253, PrintWheel};
 
-const FILES: [&str; 6] = ["MTDEFS.MOL", "DEMOVEC.MOL", "MTVECT.MOL", "MTCORE.MOL", "MTSERV.MOL", "DEMO.MOL"];
+const FILES: [&str; 5] = ["DEMOVEC.MOL", "MTVECT.MOL", "MTCORE.MOL", "MTSERV.MOL", "DEMO.MOL"];
 
 fn assemble() -> Vec<u8> {
     let dir = format!("{}/../../mt/", env!("CARGO_MANIFEST_DIR"));
-    let files: Vec<(String, String)> = FILES
-        .iter()
-        .map(|f| (f.to_string(), std::fs::read_to_string(format!("{}{}", dir, f)).unwrap()))
-        .collect();
-    let out = mol80asm::assemble_files(&files);
-    for d in &out.diags {
-        assert!(!d.has_errors(), "{}", d.render());
-    }
-    let asm = out.assembly.expect("the demo should assemble");
-    assert_eq!(asm.origin, 0, "the demo starts at the reset address");
-    asm.bytes
+    let read = |f: &str| std::fs::read_to_string(format!("{}{}", dir, f)).unwrap();
+    let files: Vec<(String, String)> = FILES.iter().map(|f| (f.to_string(), read(f))).collect();
+    let mut opts = mol80asm::Options::default();
+    opts.library.add_text(&read("MTLIB.MOL")).unwrap();
+    let out = mol80asm::build(&files, Some(&read("demo.lnk")), &opts);
+    let img = out.image.clone().unwrap_or_else(|| panic!("{}", out.render_messages()));
+    assert_eq!(img.origin, 0, "the demo starts at the reset address");
+    img.bytes
 }
 
 /// Run the demo for `seconds` of emulated time; return the printout and the speaker's tones

@@ -13,52 +13,53 @@
 *  are kept free of inline comments to avoid column counting.
 * ===========================================================================
 *  Port and bit constants (EQU; no INCLUDE yet, so each file repeats what it uses).
-SERDATA   EQU 112
-SERSTAT   EQU SERDATA+1
-RXRDY     EQU 1
-TXRDY     EQU 2
+          TITLE('CPM SERIAL CONSOLE DEMO');
+          SERDATA==112;
+          SERSTAT=="(SERDATA+1)";
+          RXRDY==1;
+          TXRDY==2;
 *
-          ORG 0
 *
 *  Entry: set up a stack, print the sign-on, then echo forever.
-START     STACK:HL
-          HL:SP
-          MSG:HL
-          CALL(PRINT)
-ECHO      CALL(CONIN)
-          CALL(CONOUT)
-          /ECHO
+START     P(STACK):HL;
+          HL:SP;
+          P(MSG):HL;
+          CALL(PRINT);
+ECHO      CALL(CONIN);
+          CALL(CONOUT);
+          /ECHO;
 *
 *  CONOUT: send the byte in A out the serial port (wait for TX ready).
 *  Stash A on the stack across the status poll (the poll clobbers A).
-CONOUT    A:STK
-COWAIT    PORT(SERSTAT):A
-          A+*TXRDY:A
-          FZ=1? /COWAIT
-          STK:A
-          A:PORT(SERDATA)
-          RTN
+CONOUT    A:STK;
+COWAIT    PORT("SERSTAT"):A;
+          A**"TXRDY":A;
+          FZ=1? /COWAIT;
+          STK:A;
+          A:PORT("SERDATA");
+          RTN;
 *
 *  CONIN: wait for a received byte, return it in A.
-CONIN     PORT(SERSTAT):A
-          A+*RXRDY:A
-          FZ=1? /CONIN
-          PORT(SERDATA):A
-          RTN
+CONIN     PORT("SERSTAT"):A;
+          A**"RXRDY":A;
+          FZ=1? /CONIN;
+          PORT("SERDATA"):A;
+          RTN;
 *
 *  PRINT: send the NUL-terminated string at HL.
-PRINT     (HL):A
-          A+*255:A
-          FZ=1? /PDONE
-          CALL(CONOUT)
-          HL+1:HL
-          /PRINT
-PDONE     RTN
+PRINT     (HL):A;
+          A**255:A;
+          FZ=1? /PDONE;
+          CALL(CONOUT);
+          HL+1:HL;
+          /PRINT;
+PDONE     RTN;
 *
 *  Data: sign-on message, NUL-terminated.
-MSG       DB "CPT serial demo (MOL80) online.", 13, 10
-          DB "Type and it echoes:", 13, 10, 0
+MSG       B('CPT serial demo ',"LP",'MOL80',"RP",' online.',13,10);
+          B('Type and it echoes:',13,10,0);
 *
 *  Stack: reserve space; SP starts at STACK (top, grows down).
-          DS 32
-STACK     DS 0
+          B.32(0);
+STACK     B.0;
+          END;

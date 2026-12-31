@@ -2,18 +2,21 @@
 
 These files are MOL80 source for the CPT's Multitasking Monitor as it is on the program disk
 `cpt.img` (`.kiro/specs/cpt8000-emulator/cpt.td0`). They were written from the running system
-and assemble to the same bytes: all 1,244 of them match the system's memory as loaded.
+and compile to the same bytes: all 1,207 bytes of code and constants match the system's memory
+as loaded. (The Monitor's variables are storage locations, which the loader fills with zeros.)
 
 | File | Contents | Addresses |
 |---|---|---|
-| `MTDEFS.MOL` | Shared equates: the Monitor's storage, ports, control block layout | (no code) |
+| `MTLIB.MOL` | Source library (`FILE('name')`): equates, and the storage the modules share ('MT TIMER', 'MT TASK', 'MT STOP FLAGS', 'MT BANK POOLS') | (no code) |
 | `MTVECT.MOL` | The jump table every program calls the Monitor through | 0040H–006FH |
-| `MTCORE.MOL` | Page pool, task switch, clock interrupt, resources, task exit/link, bank select, task start | 0F72H–12DDH, 14F0H–1507H |
-| `MTSERV.MOL` | Alert, trap, STOP check, wait | 151AH–1631H, 1690H–169BH |
+| `MTCORE.MOL` | Page pool, task switch, clock interrupt, resources, task exit/link, bank select, task start; storage 'MT PAGE POOL' | 0F72H–12DDH, 14F0H–1508H |
+| `MTSERV.MOL` | Alert, trap, STOP check, wait; storage 'MT SERVICES DATA' | 151AH–1631H, 1690H–169BH |
 | `DEMOVEC.MOL`, `DEMO.MOL` | A demo system built on the Monitor (below) | 0000H–0037H, 1700H–18ADH |
+| `mt.lnk`, `demo.lnk` | Link scripts: where the linker puts each module and location, and the addresses of the CPT run-time's indexed load and store routines | |
 
 ```
-cargo run -p mol80asm -- --entries mt/MTDEFS.MOL mt/MTVECT.MOL mt/MTCORE.MOL mt/MTSERV.MOL
+cd mt
+cargo run -p mol80asm -- --lib MTLIB.MOL --link mt.lnk --entries --map MTVECT.MOL MTCORE.MOL MTSERV.MOL
 ```
 
 To check them against the real system, dump memory as start-up begins (the code is loaded and
@@ -22,10 +25,11 @@ the Monitor's storage is still zero), then compare:
 ```
 python tools/td0.py .kiro/specs/cpt8000-emulator/cpt.td0 --raw disk/cpt.img
 cargo run --release -p cpt-run -- --cpt-boot disk/cpt.img 40000000 0x0D98 40000 disk/mem0.bin
-cargo run --release -p mol80asm -- --compare disk/mem0.bin mt/MTDEFS.MOL mt/MTVECT.MOL mt/MTCORE.MOL mt/MTSERV.MOL
+cd mt
+cargo run --release -p mol80asm -- --lib MTLIB.MOL --link mt.lnk --compare ../disk/mem0.bin MTVECT.MOL MTCORE.MOL MTSERV.MOL
 ```
 
-`cargo test -p mol80asm --test listing_dialect` assembles them and spot-checks the entry points.
+`cargo test -p cpt-run --test mt_demo` compiles them with the demo and runs it.
 
 ## The entry points
 
@@ -65,7 +69,8 @@ Each task ends by returning, and MTEXIT frees its stack page. When all three hav
 main program prints a last line and sounds alert 3.
 
 ```
-cargo run --release -p mol80asm -- --bin demo.bin mt/MTDEFS.MOL mt/DEMOVEC.MOL mt/MTVECT.MOL mt/MTCORE.MOL mt/MTSERV.MOL mt/DEMO.MOL
+cd mt
+cargo run --release -p mol80asm -- --lib MTLIB.MOL --link demo.lnk --bin demo.bin DEMOVEC.MOL MTVECT.MOL MTCORE.MOL MTSERV.MOL DEMO.MOL
 cargo run --release -p cpt-run -- --cpt-boot demo.bin 30000000 --program
 ```
 
@@ -96,7 +101,7 @@ keyboard interrupt does with the STOP flags.
 ## How it works (what the source shows)
 
 - **Tasks** are a ring of 11-byte control blocks, each at the top of its task's stack (layout
-  in `MTDEFS.MOL`). 04A8H points to the running task's block. MTBREAK saves SP and the bank,
+  in `MTLIB.MOL`). 04A8H points to the running task's block. MTBREAK saves SP and the bank,
   follows the link, selects the next task's bank and returns on its stack: round robin, no
   priorities.
 - **The clock interrupt** (RST 7, 100 Hz) counts ticks at 04A6H (carries ripple down into
@@ -144,29 +149,30 @@ Watched in `cpt-run --cpt-boot` from power-on through IN RC-L1 (130M cycles, 65 
 
 ## The MOL80 spelling
 
-The layout is CPT's: labels in column 1 (a label longer than 6 characters on a line by
-itself), statements from column 8 ending before column 39, comments from column 39 (a long one
-continues on lines of its own at column 39), nothing past column 75 (80 for `*` lines), and
-`RTN` on a line by itself.
+The source is MOL as the 1980 manual defines it (`.kiro/specs/mol80-assembler/`). The layout is
+CPT's: labels in column 1 (a label longer than 6 characters on a line by itself, followed by
+` ;`), statements from column 8 ending before column 39, comments from column 39 (a long one
+continues on `*` lines with the text at column 39), nothing past column 75 (80 for `*` lines),
+and `RTN` on a line by itself.
 
-The source follows the real listing page (`.kiro/specs/mol80-assembler/mol80_0001.pdf`):
-several statements per line separated by blanks, `;` after the last statement and the
-comment after that, `ENTRY('name')`, `CALL('name')`, `A,BC,DE,HL:STK`, `STK:HL,DE,BC,A`,
-`A/=0?`, equates used in quotes (`"WAIT":A`). From the user's notes: `TITLE`, `NAME==value`,
-`16.H`, `ENTRY(n)` for an interrupt handler, `DE+2:DE`.
+How the Monitor's parts are written:
 
-Guessed, because neither source shows them (`mol80asm` accepts them; see its requirements):
+- **Storage at fixed addresses** is labels in named locations (`LOCATION('MT TASK');`,
+  `MTCUR W;`), shared through the source library with `FILE('MT TASK')` and placed by the link
+  script. `MTCUR:HL` loads the word (LHLD); `P(MTCUR):HL` is its address (LXI). The tick count
+  is the manual's own library example, `FILE('MT TIMER')` with `TIMER B.5; TIMERL B;` (p. 23):
+  TIMERL is the byte at 04A6H that counts 10 ms ticks, and its carries ripple down into TIMER.
+- **The jump table**: each slot is an `ENTRY('MTWAIT');` followed by its JMP written as data,
+  `B(195) P('MTWAIT CODE');`, because a jump to an external name is not a MOL statement
+  (p. 14). Callers outside the Monitor write `CALL('MTWAIT')` and reach the slot (005EH); the
+  routine's own entry point is `ENTRY('MTWAIT CODE')`.
+- **Fields of a control block** through HL use the manual's general indexed forms:
+  `5(HL):A` is `CALL('XILA') BP(5)`. The link script binds 'XILA' ... 'XISHL' to the CPT
+  run-time's vectors at 0070H–00A9H, which gives the bytes on the disk.
+- **The clock handler** starts with `ENTRY(7)`; the linker puts its JMP at 0038H.
+- **Tests of A against zero** are written `0:FC<F> FZ=1?` (ORA A; JZ), as the CPT code does.
+  The manual's `A=0?` compiles to the same two instructions.
 
-- `(NAME)` for the memory at an address (LDA/STA/LHLD/SHLD); a bare label is its address (LXI),
-  as on the listing.
-- `/('name')` for a jump-table slot.
-- `A<n?` and `A>=n?` for the unsigned comparisons (JC/JNC after CPI or CMP).
-- `BYTE(...)`, `WORD(...)` and `LOCATION(addr)` for data and placement.
-- `(HL+n):A` with no using register as a call to the CPT's field routine (0070H–00A9H) followed
-  by the byte n. The page pool's bank code is full of these calls, so the compiler likely made
-  them, but how they were written is unknown.
-- Tests of A against zero are written `0:FC<F> FZ=1?` (ORA A; JZ), as the CPT code does.
-  `A=0?` would assemble as CPI 0 in `mol80asm` today, and how MOL80 compiled it is unknown.
-
-The module and file names are invented too; CPT's own were like `001A040.MOL` (segment, variant,
-module number).
+The names of the routines, labels and locations are the user's or invented (README, MTVECT.MOL),
+except MTALERT, 'MT TIMER', TIMER and TIMERL, which are in the manual. The module and file
+names are invented too; CPT's own were like `001A040.MOL` (segment, variant, module number).

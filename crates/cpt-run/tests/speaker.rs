@@ -9,12 +9,9 @@ use std::process::Command;
 const RATE: u32 = 22_050;
 const DIVISORS: [u16; 9] = [1911, 1703, 1517, 1432, 1276, 1136, 1012, 956, 400];
 
-fn assemble() -> mol80asm::codegen::Assembly {
+fn assemble() -> mol80asm::Image {
     let path = format!("{}/../../speaker/melody.mol", env!("CARGO_MANIFEST_DIR"));
-    let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {}", path, e));
-    let out = mol80asm::assemble_source(&path, &src);
-    assert!(out.diags.is_empty(), "{}", out.diags.render());
-    out.assembly.expect("melody should assemble")
+    mol80asm::build_path(&path).unwrap_or_else(|e| panic!("{}", e))
 }
 
 /// Run the melody to its terminal HLT; returns the captured events and the total cycles.

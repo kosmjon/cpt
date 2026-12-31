@@ -56,7 +56,7 @@ rotation, can be the identity mapping as long as the BIOS and disk-parameter blo
 
 ## Running the boot demo
     cargo run -p mol80asm -- --bin cpm/boot.bin cpm/boot.mol
-    cargo run -p mol80asm -- --bin cpm/bootsector.bin cpm/bootsector.mol
+    cargo run -p mol80asm -- --link cpm/bootsector.lnk --bin cpm/bootsector.bin cpm/bootsector.mol
     node cpm/mkdisk.mjs cpm/boot.img cpm/bootsector.bin
     cargo run -p cpt-run -- --serial-listen 127.0.0.1:2323 --disk1 cpm/boot.img cpm/boot.bin
 then Telnet to 127.0.0.1:2323. `--disk2` mounts a second image in drive 2. Disk images are

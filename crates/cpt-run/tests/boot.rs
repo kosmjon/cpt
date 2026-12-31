@@ -11,13 +11,9 @@ use cpt_machine::{DiskController, Executive, Machine, MachineConfig, SerialDevic
 use i8080_cpu::Cpu;
 
 /// Assemble a repo-relative `.mol` file, failing the test with diagnostics on any error.
-fn assemble_file(rel: &str) -> mol80asm::codegen::Assembly {
+fn assemble_file(rel: &str) -> mol80asm::Image {
     let path = format!("{}/../../{}", env!("CARGO_MANIFEST_DIR"), rel);
-    let src = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("cannot read {}: {}", path, e));
-    let out = mol80asm::assemble_source(&path, &src);
-    assert!(out.diags.is_empty(), "{}", out.diags.render());
-    out.assembly.expect("assembly should succeed")
+    mol80asm::build_path(&path).unwrap_or_else(|e| panic!("{}", e))
 }
 
 /// A disk with the boot sector in block 0.

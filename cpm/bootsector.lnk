@@ -1,0 +1,2 @@
+* Link script: the boot sector is loaded at 0100H.
+ORIGIN 256;

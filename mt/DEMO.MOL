@@ -1,4 +1,5 @@
        TITLE('MT DEMO');
+       FILE('MT DEFS');               Equates (MTLIB.MOL).
 *
 *  A small system built on the Multitasking Monitor: no CPT program, just the MT
 *  modules, the restart vectors (DEMOVEC.MOL) and this main program.
@@ -37,7 +38,6 @@
        PRREST==0C1.H;                 restore.
        NTASK==3;                      Tasks the main program waits for.
 *
-       LOCATION(1700.H);
 *
 * ---- THE MAIN PROGRAM.
 *
@@ -51,15 +51,17 @@ DEMO   0:FI "STKTOP":SP;              Interrupts off, a stack.
        4E.H:A A:PORT("PITCT2");
        1:FI;
        0:HL "PRREST":A CALL(PRCMD);   Restore the printer.
-       BEEPER:DE 0:HL 5:A 0:BC;       Start the tasks: entry in DE,
+       P(BEEPER):DE 0:HL 5:A 0:BC;    Start the tasks: entry in DE,
        CALL('MTSTART');               parameter in HL, slice in A,
-       WRITER:DE MSG1:HL 5:A 0:BC;    BC=0: give it a stack page.
+       P(WRITER):DE P(MSG1):HL;
+       5:A 0:BC;                      BC=0: give it a stack page.
        CALL('MTSTART');
-       WRITER:DE MSG2:HL 5:A 0:BC;
+       P(WRITER):DE P(MSG2):HL;
+       5:A 0:BC;
        CALL('MTSTART');
-MAINW  CALL(YIELD) (DONE):A;          Wait for all three to end.
+MAINW  CALL(YIELD) DONE:A;            Wait for all three to end.
        A<"NTASK"? /MAINW;
-       MSG3:DE CALL(WRTEXT);          Print the last line,
+       P(MSG3):DE CALL(WRTEXT);       Print the last line,
        3:A CALL('MTALERT');           sound the error beep
 MAINH  WAIT /MAINH;                   and idle.
 *
@@ -67,15 +69,15 @@ MAINH  WAIT /MAINH;                   and idle.
 *
 BEEPER 3:B;
 BP1    1:A CALL('MTALERT');           A task of its own plays it.
-       0100.H:HL CALL('MTWAIT');      1 second; the others run.
+       0100.H:HL CALL('MTWAIT');      1 second, the others run.
        B-1:B FZ=0? /BP1;
-       DONE:HL (HL)+1:(HL);           (One instruction: no race.)
+       P(DONE):HL (HL)+1:(HL);        (One instruction: no race.)
        RTN;                           The task ends.
 *
 * ---- WRITER: PRINT THE TEXT AT HL (STARTED BY MTSTART WITH HL).
 *
 WRITER DE:HL/HL:DE CALL(WRTEXT);
-       DONE:HL (HL)+1:(HL);
+       P(DONE):HL (HL)+1:(HL);
        RTN;
 *
 * ---- WRTEXT: PRINT THE TEXT AT DE.  LINES END WITH 0DH; 0 ENDS IT.
@@ -84,7 +86,7 @@ WRITER DE:HL/HL:DE CALL(WRTEXT);
 *  processor is given away, so another writer waiting for the printer gets the
 *  next line.
 *
-WRTEXT PRLOCK:HL 0:A;                 Take the printer.
+WRTEXT P(PRLOCK):HL 0:A;              Take the printer.
        CALL('MTRESOURCE');
        0:C;                           C = the column.
 WRCHR  (DE):A DE+1:DE;
@@ -99,7 +101,7 @@ WREOL  DE:STK C:L 0:H H:D L:E;        Carriage back 6 x C units:
        STK:DE H:A A+4:A A:H;          400H = to the left.
        "PRMOVE":A CALL(PRCMD);
        8:HL "PRFEED":A CALL(PRCMD);   One line (8/48 inch).
-       PRLOCK:HL 2:A;                 Free the printer and let the
+       P(PRLOCK):HL 2:A;              Free the printer and let the
        CALL('MTRESOURCE');            others run.
        CALL(YIELD);
        (DE):A 0:FC<F> FZ=0? /WRTEXT;
@@ -114,7 +116,7 @@ WREOL  DE:STK C:L 0:H H:D L:E;        Carriage back 6 x C units:
 PRCMD  BC:STK A:B 14.H:C;             B = the pulse, C = the bits.
        A=49.H? (40.H:C);
        A=0C1.H? (80.H:C);
-PRW    PORT("PRDATA"):A A+*C:A;
+PRW    PORT("PRDATA"):A A**C:A;
        A=C? /PRGO;
        CALL(YIELD) /PRW;
 PRGO   H:A A:PORT("PRDATA");          The word, high byte first,
@@ -132,14 +134,15 @@ YIELD  A,BC,DE,HL:STK CALL('MTBREAK');
 *
 * ---- DATA.
 *
-DONE   BYTE(0);                       Tasks that have ended.
-PRLOCK BYTE(0);                       The printer's resource byte.
-MSG1   BYTE("TASK 1, LINE 1: ");
-       BYTE("HELLO FROM MT",13);
-       BYTE("TASK 1, LINE 2",13);
-       BYTE("TASK 1, LINE 3",13,0);
-MSG2   BYTE("task 2, line 1: ");
-       BYTE("sharing the printer",13);
-       BYTE("task 2, line 2",13);
-       BYTE("task 2, line 3",13,0);
-MSG3   BYTE("ALL TASKS ENDED.",13,0);
+DONE   B(0);                          Tasks that have ended.
+PRLOCK B(0);                          The printer's resource byte.
+MSG1   B('TASK 1, LINE 1: ');
+       B('HELLO FROM MT',13);
+       B('TASK 1, LINE 2',13);
+       B('TASK 1, LINE 3',13,0);
+MSG2   B('task 2, line 1: ');
+       B('sharing the printer',13);
+       B('task 2, line 2',13);
+       B('task 2, line 3',13,0);
+MSG3   B('ALL TASKS ENDED.',13,0);
+       END;

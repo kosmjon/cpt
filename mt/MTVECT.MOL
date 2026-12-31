@@ -1,33 +1,47 @@
+       TITLE('MT VECTORS');
 *
 *  MTVECT -- the Multitasking Monitor's jump table, 0040H-006FH.
 *
 *  Programs in every bank reach the Monitor through these fixed slots, so its
-*  code can move between program disk versions.  A call to an external name goes
-*  through its slot: CALL('MTWAIT') assembles as CALL 005EH.  Code in the
-*  Monitor's own segment calls the routines directly instead (CALL 11B4H, not
-*  CALL 0058H).
+*  code can move between program disk versions. Each slot is the external
+*  name callers use, so CALL('MTWAIT') is CALL 005EH; the slot jumps to the
+*  routine's own entry point, 'MTWAIT CODE'. A jump to an external name is
+*  not a MOL statement (manual p. 14), so each slot's JMP is written as data:
+*  B(195) and the address. Code in the Monitor's own segment calls the
+*  routines directly instead (CALL 11B4H, not CALL 0058H).
 *
-*  Names: MTALERT is on a real listing page (mol80_0001.pdf).  MTALLOC, MTBREAK,
-*  MTWAIT, MTSTOP and MTRESOURCE are the user's.  The others (marked *) are
-*  invented.
+*  Names: MTALERT is on a real listing page (mol80_0001.pdf). MTALLOC,
+*  MTBREAK, MTWAIT, MTSTOP and MTRESOURCE are the user's. The others (marked
+*  *) are invented.
 *
-       LOCATION(0040.H);
-       /0D98.H;                       Start-up (not re-created).
-       /('MTBANK');                   * Select a bank.
-       /12DE.H;                       The far call (not re-created).
-       /('MTINIT');                   * Make the caller the first task.
-       /('MTSTART');                  * Start a task.
+       B(195) W(0D98.H);              Start-up (not re-created).
+       ENTRY('MTBANK');               * Select a bank.
+       B(195) P('MTBANK CODE');
+       B(195) W(12DE.H);              The far call (not re-created).
+       ENTRY('MTINIT');               * Make the caller the first task.
+       B(195) P('MTINIT CODE');
+       ENTRY('MTSTART');              * Start a task.
+       B(195) P('MTSTART CODE');
        RTN;                           (unused slot)
-       BYTE(0,0);
-       /('MTBREAK');                  Run the next task.
+       B(0,0);
+       ENTRY('MTBREAK');              Run the next task.
+       B(195) P('MTBREAK CODE');
        RTN;                           (unused slot)
-       BYTE(0,0);
-       /('MTRESOURCE');               Take, try or free a resource.
-       /('MTALLOC');                  The page pool (command in A).
-       /('MTWAIT');                   Sleep H seconds + L hundredths.
-       /('MTALERT');                  Sound alert number A.
-       /('MTTRAP');                   * Stop the system.
-       /('MTSTOP');                   Check a STOP flag.
-       /('MTPOOL');                   * Set up the page pools.
+       B(0,0);
+       ENTRY('MTRESOURCE');           Take, try or free a resource.
+       B(195) P('MTRESOURCE CODE');
+       ENTRY('MTALLOC');              The page pool (command in A).
+       B(195) P('MTALLOC CODE');
+       ENTRY('MTWAIT');               Sleep H seconds + L hundredths.
+       B(195) P('MTWAIT CODE');
+       ENTRY('MTALERT');              Sound alert number A.
+       B(195) P('MTALERT CODE');
+       ENTRY('MTTRAP');               * Stop the system.
+       B(195) P('MTTRAP CODE');
+       ENTRY('MTSTOP');               Check a STOP flag.
+       B(195) P('MTSTOP CODE');
+       ENTRY('MTPOOL');               * Set up the page pools.
+       B(195) P('MTPOOL CODE');
        RTN;                           (unused slot)
-       BYTE(0,0);
+       B(0,0);
+       END;

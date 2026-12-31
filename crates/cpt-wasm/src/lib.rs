@@ -229,8 +229,8 @@ pub extern "C" fn cpt_cycle_now() -> f64 {
 /// left as they are; the demo just stops the screen demo's CPU program. Returns 1 on success.
 #[no_mangle]
 pub extern "C" fn cpt_play_melody() -> u32 {
-    let out = mol80asm::assemble_source("melody.mol", MELODY_SRC);
-    let Some(asm) = out.assembly else { return 0 };
+    let out = mol80asm::build_one("melody.mol", MELODY_SRC, None);
+    let Some(asm) = out.image else { return 0 };
     STATE.with(|s| {
         let mut sref = s.borrow_mut();
         let Some(st) = sref.as_mut() else { return 0 };

@@ -1,0 +1,64 @@
+*
+*  MTLIB -- the source library of the Multitasking Monitor (MT): equates and
+*  the storage locations its modules share. A module takes a file with
+*  FILE('name') (manual pp. 22-23):
+*      mol80asm --lib MTLIB.MOL --link mt.lnk MTVECT.MOL MTCORE.MOL MTSERV.MOL
+*
+*  Re-created from the CPT program disk cpt.img (see README.md in this folder).
+*  'MT TIMER' is the manual's own example of a library file (p. 23); its
+*  TIMERL is the tick count at 04A6H. The locations are placed at their real
+*  addresses by the link script (mt.lnk).
+*
+/FILE MT DEFS.
+*
+* ---- I/O PORTS.
+*
+       INTACK==0;                     Interrupt acknowledge.
+       BANKPORT==3;                   Bank select for 8000H-FFFFH.
+       PITCT0==1C.H;                  8253 counter 0: the speaker's tone.
+       PITCTL==1F.H;                  8253 control word.
+*
+* ---- TASK CONTROL BLOCK: 11 BYTES AT THE TOP OF THE TASK'S STACK, AT P.
+*
+*    P-5,P-4  previous block      P-3,P-2  next block      P-1,P  saved SP
+*    P+1      bank                P+2      ticks left      P+3    time slice
+*    P+4      length (11)         P+5      1 = keep the stack page
+*
+       TCBLEN==11;                    Length of a control block.
+       SLICEMAX==99;                  Longest time slice, in ticks.
+*
+* ---- POOL OF 256-BYTE PAGES.
+*
+       PLRSRV==6;                     A=1 allocates only if this many
+*                                     are free.
+       PGSIZE==0100.H;                Callers pass the page size in DE.
+/FILE (END).
+/FILE MT TIMER.
+       LOCATION('MT TIMER');          04A1H-04A6H.
+TIMER  B.5;                           Overflow counters.
+TIMERL B;                             Basic counter: ticks of 10 ms.
+*                                     Carries ripple down into TIMER.
+/FILE (END).
+/FILE MT TASK.
+       LOCATION('MT TASK');           04A7H-04A9H.
+MTBANKNO ;
+       B;                             The running task's bank: 0 or 1 =
+*                                     block 0, 2 = block 1, 3 = block 2.
+*                                     Port 03H gets bank-1.
+MTCUR  W;                             The running task's block (its P).
+/FILE (END).
+/FILE MT STOP FLAGS.
+       LOCATION('MT STOP FLAGS');     04F1H.
+STOPFLG ;
+       B.2;                           STOP flags (MTSTOP): two per unit,
+*                                     for its two tasks (the number of
+*                                     units is not re-created).
+/FILE (END).
+/FILE MT BANK POOLS.
+       LOCATION('MT BANK POOLS');     016CH-016EH.
+       B.2;
+MTBKCFG ;
+       B;                             First page of the bank pools of
+*                                     banks 3, 2, 1 (016EH down to 016CH).
+/FILE (END).
+/FILE (END OF LIBRARY).

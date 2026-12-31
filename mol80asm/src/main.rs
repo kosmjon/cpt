@@ -1,223 +1,199 @@
-//! CLI entry point for mol80asm.
+//! mol80asm command line.
 //!
-//! Usage:
-//!   mol80asm <file.mol>              Assemble and print a hex listing of the output bytes.
-//!   mol80asm --tokens <file.mol>     Print the token stream.
-//!   mol80asm --ast <file.mol>        Print the parsed AST.
-//!   mol80asm --bin <out> <file.mol>  Assemble and write a raw binary image to <out>.
-//!
-//! Diagnostics are reported with file/line/column; a non-zero exit code indicates errors and
-//! no binary is written on failure (Req 6.4).
+//! ```text
+//! mol80asm [options] file...
+//!   file            a MOL source file, or a .obj object file (compiled earlier with --obj)
+//!   --link <file>   link script (placement of modules and locations; see link.rs)
+//!   --lib <file>    source library with /FILE sections, for FILE('name') (repeatable)
+//!   --cond NAME=v   set a conditional-compilation condition (default [8000]=1)
+//!   --list <file>   write the compilation listings ("-" for standard output)
+//!   --obj <dir>     write each compiled module as <dir>/<file stem>.obj; do not link
+//!   --bin <file>    write the linked image, from its lowest address
+//!   --compare <f>   compare every linked byte with a memory image (offset = address)
+//!   --entries       list the external names and their addresses
+//!   --map           list where each module and location was placed
+//!   --asm <file>    write the linked program as Intel 8080 assembly ("-" for standard output)
+//! Without --bin, --compare, --obj, --entries, --map or --asm, a hex dump of the image is
+//! printed.
+//! ```
 
+use mol80asm::{link, module, object, source, Options};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    match run() {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("mol80asm: {}", e);
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn read(p: &str) -> Result<String, String> {
+    std::fs::read_to_string(p).map_err(|e| format!("cannot read {}: {}", p, e))
+}
+
+fn run() -> Result<bool, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-
-    let result = match args.as_slice() {
-        [flag, path] if flag == "--tokens" => run_tokens(path),
-        [flag, path] if flag == "--ast" => run_ast(path),
-        [flag, path] if flag == "--asm" => run_asm(path),
-        [flag, path] if flag == "--reloc" => run_reloc(path),
-        [flag, out, path] if flag == "--bin" => run_bin(path, out),
-        [path] if !path.starts_with("--") => run_listing(path),
-        _ => match run_multi(&args) {
-            Some(r) => r,
-            None => {
-                eprintln!("usage: mol80asm [--tokens|--ast|--asm|--reloc|--bin <out>] <file.mol>");
-                eprintln!("       mol80asm [--bin <out>] [--compare <image>] [--entries] <file.mol>...");
-                return ExitCode::from(2);
-            }
-        },
-    };
-
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(()) => ExitCode::FAILURE,
-    }
-}
-
-fn read(path: &str) -> Result<String, ()> {
-    std::fs::read_to_string(path).map_err(|e| {
-        eprintln!("error: cannot read {}: {}", path, e);
-    })
-}
-
-fn run_tokens(path: &str) -> Result<(), ()> {
-    let src = read(path)?;
-    let (tokens, diags) = mol80asm::tokenize_source(path, &src);
-    for t in &tokens {
-        println!("{}:{}  {:?}", t.span.line, t.span.col, t.kind);
-    }
-    report(&diags)
-}
-
-fn run_ast(path: &str) -> Result<(), ()> {
-    let src = read(path)?;
-    let out = mol80asm::parse_source(path, &src);
-    for line in &out.program.lines {
-        println!("{:?}", line);
-    }
-    report(&out.diags)
-}
-
-fn run_asm(path: &str) -> Result<(), ()> {
-    let src = read(path)?;
-    let out = mol80asm::transpile_source(path, &src);
-    if let Some(asm) = &out.asm {
-        print!("{}", asm);
-    }
-    report(&out.diags)
-}
-
-fn run_reloc(path: &str) -> Result<(), ()> {
-    let src = read(path)?;
-    let out = mol80asm::assemble_source(path, &src);
-    if let Some(asm) = &out.assembly {
-        println!("origin: {:04X}H   {} byte(s)   {} relocation(s)", asm.origin, asm.bytes.len(), asm.relocations.len());
-        println!("OFFSET  WIDTH  SYMBOL");
-        for r in &asm.relocations {
-            println!("{:04X}    {:>5}  {}", r.offset, r.width, r.symbol);
-        }
-    }
-    report(&out.diags)
-}
-
-fn run_listing(path: &str) -> Result<(), ()> {
-    let src = read(path)?;
-    let out = mol80asm::assemble_source(path, &src);
-    if let Some(asm) = &out.assembly {
-        print_hex(asm.origin, &asm.bytes);
-    }
-    report(&out.diags)
-}
-
-fn run_bin(path: &str, out_path: &str) -> Result<(), ()> {
-    let src = read(path)?;
-    let out = mol80asm::assemble_source(path, &src);
-    match &out.assembly {
-        Some(asm) => {
-            if let Err(e) = std::fs::write(out_path, &asm.bytes) {
-                eprintln!("error: cannot write {}: {}", out_path, e);
-                return Err(());
-            }
-            eprintln!("wrote {} bytes to {}", asm.bytes.len(), out_path);
-            report(&out.diags)
-        }
-        None => {
-            // Assembly failed: report and write nothing (Req 6.4).
-            let _ = report(&out.diags);
-            Err(())
-        }
-    }
-}
-
-/// Several files assembled into one image (labels local to each file, equates shared):
-///   --bin <out>        write the image (from its lowest address) to <out>
-///   --compare <image>  check every assembled byte against a memory image (a file whose
-///                      offset n holds address n, e.g. a `cpt-run --cpt-boot` dump)
-///   --entries          list the external entry points and their addresses
-/// Without --bin or --compare, prints the hex listing. Returns None on bad arguments.
-fn run_multi(args: &[String]) -> Option<Result<(), ()>> {
-    let mut bin: Option<String> = None;
-    let mut compare: Option<String> = None;
-    let mut entries = false;
     let mut files = Vec::new();
+    let mut script = None;
+    let mut opts = Options::default();
+    let mut list = None;
+    let mut objdir = None;
+    let mut bin = None;
+    let mut compare = None;
+    let mut entries = false;
+    let mut map = false;
+    let mut asm: Option<String> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or_else(|| format!("{} needs a value", a));
         match a.as_str() {
-            "--bin" => bin = Some(it.next()?.clone()),
-            "--compare" => compare = Some(it.next()?.clone()),
+            "--link" => script = Some(read(&val()?)?),
+            "--lib" => {
+                let p = val()?;
+                opts.library.add_text(&read(&p)?).map_err(|e| format!("{}: {}", p, e))?;
+            }
+            "--cond" => {
+                let v = val()?;
+                let (k, x) = v.split_once('=').ok_or("--cond NAME=value")?;
+                opts.conditions.insert(k.trim_matches(['[', ']']).to_string(), x.parse().map_err(|_| "--cond NAME=number")?);
+            }
+            "--list" => list = Some(val()?),
+            "--obj" => objdir = Some(val()?),
+            "--bin" => bin = Some(val()?),
+            "--compare" => compare = Some(val()?),
             "--entries" => entries = true,
-            s if s.starts_with("--") => return None,
+            "--map" => map = true,
+            "--asm" => asm = Some(val()?),
+            s if s.starts_with("--") => return Err(format!("unknown option {}", s)),
             s => files.push(s.to_string()),
         }
     }
     if files.is_empty() {
-        return None;
+        return Err("usage: mol80asm [--link f] [--lib f] [--cond N=v] [--list f] [--obj dir] [--bin f] [--compare f] [--entries] [--map] file...".into());
     }
-    let mut sources = Vec::new();
+    let mut mods = Vec::new();
     for f in &files {
-        match read(f) {
-            Ok(s) => sources.push((f.clone(), s)),
-            Err(()) => return Some(Err(())),
+        let text = read(f)?;
+        if f.to_ascii_lowercase().ends_with(".obj") {
+            mods.push(object::from_text(f, &text)?);
+        } else {
+            mods.push(module::compile(f, &text, &opts));
         }
     }
-    let out = mol80asm::assemble_files(&sources);
     let mut ok = true;
-    for d in &out.diags {
-        ok &= report(d).is_ok();
-    }
-    let Some(asm) = out.assembly else { return Some(Err(())) };
-    if entries {
-        for (name, addr) in &asm.entries {
-            println!("{:04X}  {}", addr, name);
+    for m in &mods {
+        for msg in &m.msgs {
+            let kind = if msg.warning { "warning" } else { "error" };
+            eprintln!("{}:{}: {}: {}", m.file, msg.line, kind, msg.text);
+            ok &= msg.warning;
         }
     }
-    if let Some(path) = &bin {
-        if let Err(e) = std::fs::write(path, &asm.bytes) {
-            eprintln!("error: cannot write {}: {}", path, e);
-            return Some(Err(()));
+    if let Some(l) = &list {
+        let text: String = mods.iter().filter(|m| !m.listing.is_empty()).map(module::render_listing).collect::<Vec<_>>().join("\x0c\n");
+        if l == "-" {
+            print!("{}", text);
+        } else {
+            std::fs::write(l, text).map_err(|e| format!("cannot write {}: {}", l, e))?;
         }
-        eprintln!("wrote {} bytes ({:04X}H-{:04X}H) to {}", asm.bytes.len(), asm.origin,
-            asm.origin as usize + asm.bytes.len().saturating_sub(1), path);
     }
-    if let Some(path) = &compare {
-        let image = match std::fs::read(path) {
-            Ok(b) => b,
-            Err(e) => {
-                eprintln!("error: cannot read {}: {}", path, e);
-                return Some(Err(()));
+    if let Some(dir) = &objdir {
+        if !ok {
+            return Ok(false);
+        }
+        for (m, f) in mods.iter().zip(&files) {
+            let stem = std::path::Path::new(f).file_stem().unwrap().to_string_lossy().to_string();
+            let p = std::path::Path::new(dir).join(format!("{}.obj", stem));
+            std::fs::write(&p, object::to_text(m)).map_err(|e| format!("cannot write {}: {}", p.display(), e))?;
+        }
+        return Ok(true);
+    }
+    if !ok {
+        return Ok(false);
+    }
+    if list.is_some() && bin.is_none() && compare.is_none() && !entries && !map && asm.is_none() {
+        return Ok(true); // listings only: no link
+    }
+    let sc = match &script {
+        Some(s) => link::Script::parse(s)?,
+        None => link::Script::default(),
+    };
+    let img = match link::link(&mods, &sc) {
+        Ok(i) => i,
+        Err(es) => {
+            for e in es {
+                eprintln!("link: error: {}", e);
             }
-        };
-        let mut checked = 0usize;
-        let mut differ = 0usize;
-        for (i, (&b, &real)) in asm.bytes.iter().zip(&asm.emitted).enumerate() {
-            if !real {
+            return Ok(false);
+        }
+    };
+    if map {
+        for (t, a, n) in &img.modules {
+            println!("{:04X}H {:5} bytes  module '{}'", a, n, t);
+        }
+        for (t, a, n) in &img.locations {
+            println!("{:04X}H {:5} bytes  location '{}'", a, n, t);
+        }
+    }
+    if entries {
+        for (n, a) in &img.entries {
+            println!("{:04X}  '{}'", a, n);
+        }
+    }
+    if let Some(p) = &bin {
+        std::fs::write(p, &img.bytes).map_err(|e| format!("cannot write {}: {}", p, e))?;
+        eprintln!(
+            "wrote {} bytes ({:04X}H-{:04X}H) to {}",
+            img.bytes.len(),
+            img.origin,
+            img.origin as usize + img.bytes.len().saturating_sub(1),
+            p
+        );
+    }
+    if let Some(p) = &compare {
+        let image = std::fs::read(p).map_err(|e| format!("cannot read {}: {}", p, e))?;
+        let mut checked = 0;
+        let mut differ = 0;
+        for (i, (&b, &e)) in img.bytes.iter().zip(&img.emitted).enumerate() {
+            if !e {
                 continue;
             }
-            let addr = asm.origin as usize + i;
+            let a = img.origin as usize + i;
             checked += 1;
-            match image.get(addr) {
+            match image.get(a) {
                 Some(&m) if m == b => {}
                 m => {
                     differ += 1;
                     if differ <= 40 {
                         match m {
-                            Some(m) => println!("{:04X}: assembled {:02X}, image {:02X}", addr, b, m),
-                            None => println!("{:04X}: assembled {:02X}, past the end of the image", addr, b),
+                            Some(m) => println!("{:04X}: assembled {:02X}, image {:02X}", a, b, m),
+                            None => println!("{:04X}: assembled {:02X}, past the end of the image", a, b),
                         }
                     }
                 }
             }
         }
-        println!("{} bytes compared with {}: {} differ", checked, path, differ);
+        println!("{} bytes compared with {}: {} differ", checked, p, differ);
         ok &= differ == 0;
     }
-    if bin.is_none() && compare.is_none() && !entries {
-        print_hex(asm.origin, &asm.bytes);
+    if let Some(p) = &asm {
+        let text = mol80asm::asm::transpile(&mods, &img);
+        if p == "-" {
+            print!("{}", text);
+        } else {
+            std::fs::write(p, text).map_err(|e| format!("cannot write {}: {}", p, e))?;
+        }
     }
-    Some(if ok { Ok(()) } else { Err(()) })
-}
-
-/// Print a simple address + hex-byte listing.
-fn print_hex(origin: u16, bytes: &[u8]) {
-    for (i, chunk) in bytes.chunks(16).enumerate() {
-        let addr = origin as usize + i * 16;
-        let hex: Vec<String> = chunk.iter().map(|b| format!("{:02X}", b)).collect();
-        println!("{:04X}:  {}", addr, hex.join(" "));
+    if bin.is_none() && compare.is_none() && !entries && !map && list.is_none() && asm.is_none() {
+        for (k, chunk) in img.bytes.chunks(16).enumerate() {
+            let hex: Vec<String> = chunk.iter().map(|b| format!("{:02X}", b)).collect();
+            println!("{:04X}:  {}", img.origin as usize + k * 16, hex.join(" "));
+        }
+        println!("({} bytes)", img.bytes.len());
     }
-    println!("({} bytes)", bytes.len());
-}
-
-fn report(diags: &mol80asm::diag::Diagnostics) -> Result<(), ()> {
-    if !diags.is_empty() {
-        eprint!("{}", diags.render());
-        eprintln!("{} diagnostic(s)", diags.len());
-    }
-    if diags.has_errors() {
-        Err(())
-    } else {
-        Ok(())
-    }
+    let _ = source::default_conditions;
+    Ok(ok)
 }

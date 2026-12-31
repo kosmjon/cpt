@@ -2,30 +2,32 @@
 * Comments are full-line, starting with '*' (real MOL80 style).
 *
 * Load immediate, register moves, and a store through (HL).
-START     5:A
-          A:B
-          C:(HL)
+          TITLE('SAMPLE');
+START     5:A;
+          A:B;
+          C:(HL);
 *
 * ALU operations: add, AND, OR, XOR.
-          A+B:A
-          A+*C:A
-          A-*D:A
-          A**E:A
+          A+B:A;
+          A**C:A;
+          A+*D:A;
+          A-*E:A;
 *
 * Stack push/pop around a subroutine call.
-          HL:STK
-          CALL(SUB)
-          STK:HL
+          HL:STK;
+          CALL(SUB);
+          STK:HL;
 *
 * Loop: decrement A, leave when it reaches zero.
-LOOP      A-1:A
-          FZ=1? /DONE
-          /LOOP
+LOOP      A-1:A;
+          FZ=1? /DONE;
+          /LOOP;
 *
 * Structured conditional block: if A==B then do the two moves.
-DONE      A=B? (D:B  E:C)
-          /START
+DONE      A=B? (D:B E:C);
+          /START;
 *
 * A subroutine: copy B to A and return.
-SUB       B:A
-          RTN
+SUB       B:A;
+          RTN;
+          END;

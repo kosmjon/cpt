@@ -7,55 +7,60 @@
 *
 *  Blocks 1..44 are the CCP+BDOS (0E400H-0F9FFH); blocks 45..49 are the BIOS (0FA00H on).
 * ===========================================================================
-SERDATA   EQU 112
-DSKSTN    EQU 80
-DSKLO     EQU DSKSTN+1
-DSKHI     EQU DSKSTN+2
-DSKCMD    EQU DSKSTN+3
-DSKDATA   EQU DSKSTN+4
-CMDREAD   EQU 1
-DSKOK     EQU 1
-CCPBASE   EQU 0E400H
-BIOSBASE  EQU 0FA00H
-LASTP1    EQU 50
+          TITLE('CPM LOADER');
+          SERDATA==112;
+          DSKSTN==80;
+          DSKLO=="(DSKSTN+1)";
+          DSKHI=="(DSKSTN+2)";
+          DSKCMD=="(DSKSTN+3)";
+          DSKDATA=="(DSKSTN+4)";
+          CMDREAD==1;
+          DSKOK==1;
+          CCPBASE==0E400.H;
+          BIOSBASE==0FA00.H;
+          LASTP1==50;
 *
-          ORG 256
-LOADER    CCPBASE:HL
-          1:C
-LLOOP     C:E
-          0:D
-          0:A
-          CALL(GETBLK)
-          0:FC<F>
-          FZ=0? /LERR
-          C+1:C
-          C:A
-          A=LASTP1? /BIOSBASE
-          /LLOOP
+LOADER    "CCPBASE":HL;
+          1:C;
+LLOOP     C:E;
+          0:D;
+          0:A;
+          CALL(GETBLK);
+          0:FC<F>;
+          FZ=0? /LERR;
+          C+1:C;
+          C:A;
+          A="LASTP1"? /BIOS;
+          /LLOOP;
 *
 *  Load failed: send '?' and stop.
-LERR      63:A
-          A:PORT(SERDATA)
-LSPIN     /LSPIN
+LERR      63:A;
+          A:PORT("SERDATA");
+LSPIN     /LSPIN;
 *
 *  GETBLK: read block DE of station A to (HL), advancing HL.  A = 0 if OK, else 1.
-GETBLK    A:PORT(DSKSTN)
-          E:A
-          A:PORT(DSKLO)
-          D:A
-          A:PORT(DSKHI)
-          CMDREAD:A
-          A:PORT(DSKCMD)
-          PORT(DSKCMD):A
-          A+*DSKOK:A
-          FZ=1? /GBERR
-          128:B
-GBLOOP    PORT(DSKDATA):A
-          A:(HL)
-          HL+1:HL
-          B-1:B
-          FZ=0? /GBLOOP
-          0:A
-          RTN
-GBERR     1:A
-          RTN
+GETBLK    A:PORT("DSKSTN");
+          E:A;
+          A:PORT("DSKLO");
+          D:A;
+          A:PORT("DSKHI");
+          "CMDREAD":A;
+          A:PORT("DSKCMD");
+          PORT("DSKCMD"):A;
+          A**"DSKOK":A;
+          FZ=1? /GBERR;
+          128:B;
+GBLOOP    PORT("DSKDATA"):A;
+          A:(HL);
+          HL+1:HL;
+          B-1:B;
+          FZ=0? /GBLOOP;
+          0:A;
+          RTN;
+GBERR     1:A;
+          RTN;
+*
+*  ---- Where the loader jumps: the BIOS, at BIOSBASE (placed by cpm/loader.lnk) ----
+          LOCATION('CPM BIOS ENTRY');
+BIOS      B;
+          END;

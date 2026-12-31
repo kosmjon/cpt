@@ -1,0 +1,425 @@
+section	form	cycles	bytes	object	expansion	page	note
+Register-to-register transfers	NOT(A):A	4	1	47	NOT(A):A	72	
+Register-to-register transfers	°A:A	4	1	47	NOT(A):A	72	
+Register-to-register transfers	b:c	5	1	72	B:C	72	
+Register-to-register transfers	b:bc	12	3	72 6 0	B:C 0:B	72	
+Register-to-register transfers	c:bc	7	2	6 0	0:B	72	
+Register-to-register transfers	bc:b	5	1	65	C:B	72	
+Register-to-register transfers	bc:d	5	1	81	C:D	72	
+Register-to-register transfers	bc:de	10	2	80 89	B:D C:E	72	
+Register-to-register transfers	BC:DE/DE:BC	47	5	235 197 227 193 235	DE:HL/HL:DE BC:STK STK:HL/HL:STK STK:BC DE:HL/HL:DE	72	
+Register-to-register transfers	BC:HL/HL:BC	39	3	197 227 193	BC:STK STK:HL/HL:STK STK:BC	72	
+Register-to-register transfers	DE:BC/BC:DE	47	5	235 197 227 193 235	DE:HL/HL:DE BC:STK STK:HL/HL:STK STK:BC DE:HL/HL:DE	72	
+Register-to-register transfers	DE:HL/HL:DE	4	1	235	DE:HL/HL:DE	72	
+Register-to-register transfers	DE:HL<DE>	4	1	235	DE:HL/HL:DE	72	
+Register-to-register transfers	HL:BC/BC:HL	39	3	197 227 193	BC:STK STK:HL/HL:STK STK:BC	72	
+Register-to-register transfers	HL:DE/DE:HL	4	1	235	DE:HL/HL:DE	72	
+Register-to-register transfers	HL:DE<HL>	4	1	235	DE:HL/HL:DE	73	
+Immediate-operand-to-register transfers	0:A	4	1	175	0:A	73	
+Immediate-operand-to-register transfers	n:A	7	2	62 n	n:A	73	
+Immediate-operand-to-register transfers	n:b	7	2	6 n	n:B	73	
+Immediate-operand-to-register transfers	nn:de	10	3	17 *nn	nn:DE	73	
+Immediate-operand-to-register transfers	m,n:de	10	3	17 n m	m,n:DE	73	
+Immediate-operand-to-register transfers	-n:A	7	2	62 -n	-n:A	73	
+Immediate-operand-to-register transfers	-n:b	7	2	6 -n	-n:B	73	
+Immediate-operand-to-register transfers	-nn:de	10	3	17 *-nn	-nn:DE	73	
+Immediate-operand-to-register transfers	-P(s):bc	10	3	1 *-s	-s:BC	73	
+Immediate-operand-to-register transfers	-P(s):HL	10	3	33 *-s	-s:HL	73	
+Immediate-operand-to-register transfers	'x':A	7	2	62 120	120:A	73	
+Immediate-operand-to-register transfers	'x':b	7	2	6 120	120:B	73	
+Immediate-operand-to-register transfers	'xy':de	10	3	17 121 120	120,121:DE	73	
+Immediate-operand-to-register transfers	'x','y':de	10	3	17 121 120	120,121:DE	73	
+Immediate-operand-to-register transfers	P(rel):bc	10	3	1 *rel	rel:BC	74	
+Immediate-operand-to-register transfers	P(rel(abs)):de	10	3	17 *(rel+abs)	(rel+abs):DE	74	
+Immediate-operand-to-register transfers	P(abs1-abs2):de	10	3	17 *(abs1-abs2)	(abs1-abs2):DE	74	
+Immediate-operand-to-register transfers	P(abs1,abs2):de	10	3	17 abs2 abs1	abs1,abs2:DE	74	
+Immediate-operand-to-register transfers	P(abs1-abs2):A	7	2	62 (abs1-abs2)	(abs1-abs2):A	74	
+Immediate-operand-to-register transfers	-P(abs):de	10	3	17 *-abs	-abs:DE	74	
+Immediate-operand-to-register transfers	P(abs(HL)):BC	59	7	229 1 *abs 9 227 193	HL:STK abs:BC HL+BC:HL STK:HL/HL:STK STK:BC	74	
+Immediate-operand-to-register transfers	P(abs(HL)):DE	28	6	235 33 *abs 25 235	DE:HL/HL:DE abs:HL HL+DE:HL DE:HL/HL:DE	74	
+Immediate-operand-to-register transfers	P(abs(HL)):HL	41	6	213 17 *abs 25 209	DE:STK abs:DE HL+DE:HL STK:DE	74	
+Immediate-operand-to-register transfers	P(rel(abs)(HL)):BC	59	7	229 1 *(rel+abs) 9 227 193	HL:STK (rel+abs):BC HL+BC:HL STK:HL/HL:STK STK:BC	74	
+Immediate-operand-to-register transfers	P(rel(abs)(HL)):DE	28	6	235 33 *(rel+abs) 25 235	DE:HL/HL:DE (rel+abs):HL HL+DE:HL DE:HL/HL:DE	74	
+Immediate-operand-to-register transfers	P(rel(abs)(HL)):HL	41	6	213 17 *(rel+abs) 25 209	DE:STK (rel+abs):DE HL+DE:HL STK:DE	74	
+Immediate-operand-to-register transfers	P(offset(H*)):BC	12	3	14 offset 68	offset:C H:B	74	
+Immediate-operand-to-register transfers	P(offset(H*)):DE	12	3	30 offset 84	offset:E H:D	74	
+Immediate-operand-to-register transfers	P(offset(H*)):HL	7	2	46 offset	offset:L	74	
+Memory-to-register transfers	s:A	13	3	58 *s	[s]:A	74	
+Memory-to-register transfers	s:BC	47	7	229 42 *s 68 77 225	HL:STK [s]:HL H:B L:C STK:HL	75	
+Memory-to-register transfers	s:DE	24	5	235 42 *s 235	DE:HL/HL:DE [s]:HL DE:HL/HL:DE	75	
+Memory-to-register transfers	s:HL	16	3	42 *s	[s]:HL	75	
+Memory-to-register transfers	(BC):DE<A>	34	6	10 95 3 10 87 11	(BC):A A:E BC+1:BC (BC):A A:D BC-1:BC	75	
+Memory-to-register transfers	(BC):DE<A,BC>	29	5	10 95 3 10 87	(BC):A A:E BC+1:BC (BC):A A:D	75	
+Memory-to-register transfers	(BC):DE<A> BC+1:BC	29	5	10 95 3 10 87	(BC):A A:E BC+1:BC (BC):A A:D	75	
+Memory-to-register transfers	(BC):DE<A> BC+2:BC	34	6	10 95 3 10 87 3	(BC):A A:E BC+1:BC (BC):A A:D BC+1:BC	75	
+Memory-to-register transfers	(BC):HL<A>	34	6	10 111 3 10 103 11	(BC):A A:L BC+1:BC (BC):A A:H BC-1:BC	75	
+Memory-to-register transfers	(BC):HL<A,BC>	29	5	10 111 3 10 103	(BC):A A:L BC+1:BC (BC):A A:H	75	
+Memory-to-register transfers	(BC):HL<A> BC+1:BC	29	5	10 111 3 10 103	(BC):A A:L BC+1:BC (BC):A A:H	75	
+Memory-to-register transfers	(BC):HL<A> BC+2:BC	34	6	10 111 3 10 103 3	(BC):A A:L BC+1:BC (BC):A A:H BC+1:BC	75	
+Memory-to-register transfers	(DE):BC<A>	34	6	26 79 19 26 71 27	(DE):A A:C DE+1:DE (DE):A A:B DE-1:DE	75	
+Memory-to-register transfers	(DE):BC<A,DE>	29	5	26 79 19 26 71	(DE):A A:C DE+1:DE (DE):A A:B	75	
+Memory-to-register transfers	(DE):BC<A> DE+1:DE	29	5	26 79 19 26 71	(DE):A A:C DE+1:DE (DE):A A:B	75	
+Memory-to-register transfers	(DE):BC<A> DE+2:DE	34	6	26 79 19 26 71 19	(DE):A A:C DE+1:DE (DE):A A:B DE+1:DE	75	
+Memory-to-register transfers	(DE):HL<A>	34	6	26 111 19 26 103 27	(DE):A A:L DE+1:DE (DE):A A:H DE-1:DE	75	
+Memory-to-register transfers	(DE):HL<A,DE>	29	5	26 111 19 26 103	(DE):A A:L DE+1:DE (DE):A A:H	76	
+Memory-to-register transfers	(DE):HL<A> DE+1:DE	29	5	26 111 19 26 103	(DE):A A:L DE+1:DE (DE):A A:H	76	
+Memory-to-register transfers	(DE):HL<A> DE+2:DE	34	6	26 111 19 26 103 19	(DE):A A:L DE+1:DE (DE):A A:H DE+1:DE	76	
+Memory-to-register transfers	(HL):BC	24	4	78 35 70 43	(HL):C HL+1:HL (HL):B HL-1:HL	76	
+Memory-to-register transfers	(HL):BC<HL>	19	3	78 35 70	(HL):C HL+1:HL (HL):B	76	
+Memory-to-register transfers	(HL):BC HL+1:HL	19	3	78 35 70	(HL):C HL+1:HL (HL):B	76	
+Memory-to-register transfers	(HL):BC HL+2:HL	24	4	78 35 70 35	(HL):C HL+1:HL (HL):B HL+1:HL	76	
+Memory-to-register transfers	(HL):DE	24	4	94 35 86 43	(HL):E HL+1:HL (HL):D HL-1:HL	76	
+Memory-to-register transfers	(HL):DE<HL>	19	3	94 35 86	(HL):E HL+1:HL (HL):D	76	
+Memory-to-register transfers	(HL):DE HL+1:HL	19	3	94 35 86	(HL):E HL+1:HL (HL):D	76	
+Memory-to-register transfers	(HL):DE HL+2:HL	24	4	94 35 86 35	(HL):E HL+1:HL (HL):D HL+1:HL	76	
+Register-to-memory transfers	A:s	13	3	50 *s	A:[s]	76	
+Register-to-memory transfers	BC:s	47	7	229 96 105 34 *s 225	HL:STK B:H C:L HL:[s] STK:HL	76	
+Register-to-memory transfers	DE:s	24	5	235 34 *s 235	DE:HL/HL:DE HL:[s] DE:HL/HL:DE	76	
+Register-to-memory transfers	HL:s	16	3	34 *s	HL:[s]	76	
+Register-to-memory transfers	DE:(BC)<A>	34	6	123 2 122 3 2 11	E:A A:(BC) D:A BC+1:BC A:(BC) BC-1:BC	77	
+Register-to-memory transfers	DE:(BC)<A,BC>	29	5	123 2 122 3 2	E:A A:(BC) D:A BC+1:BC A:(BC)	77	
+Register-to-memory transfers	DE:(BC)<A> BC+1:BC	29	5	123 2 122 3 2	E:A A:(BC) D:A BC+1:BC A:(BC)	77	
+Register-to-memory transfers	DE:(BC)<A> BC+2:BC	34	6	123 2 122 3 2 3	E:A A:(BC) D:A BC+1:BC A:(BC) BC+1:BC	77	
+Register-to-memory transfers	HL:(BC)<A,BC>	29	5	125 2 124 3 2	L:A A:(BC) H:A BC+1:BC A:(BC)	77	
+Register-to-memory transfers	HL:(BC)<A> BC+1:BC	29	5	125 2 124 3 2	L:A A:(BC) H:A BC+1:BC A:(BC)	77	
+Register-to-memory transfers	HL:(BC)<A> BC+2:BC	34	6	125 2 124 3 2 3	L:A A:(BC) H:A BC+1:BC A:(BC) BC+1:BC	77	
+Register-to-memory transfers	BC:(DE)<A>	34	6	121 18 120 19 18 27	C:A A:(DE) B:A DE+1:DE A:(DE) DE-1:DE	77	
+Register-to-memory transfers	BC:(DE)<A,DE>	29	5	121 18 120 19 18	C:A A:(DE) B:A DE+1:DE A:(DE)	77	
+Register-to-memory transfers	BC:(DE)<A> DE+1:DE	29	5	121 18 120 19 18	C:A A:(DE) B:A DE+1:DE A:(DE)	77	
+Register-to-memory transfers	BC:(DE)<A> DE+2:DE	34	6	121 18 120 19 18 19	C:A A:(DE) B:A DE+1:DE A:(DE) DE+1:DE	77	
+Register-to-memory transfers	HL:(DE)<A>	34	6	125 18 124 19 18 27	L:A A:(DE) H:A DE+1:DE A:(DE) DE-1:DE	77	
+Register-to-memory transfers	HL:(DE)<A,DE>	29	5	125 18 124 19 18	L:A A:(DE) H:A DE+1:DE A:(DE)	77	
+Register-to-memory transfers	HL:(DE)<A> DE+1:DE	29	5	125 18 124 19 18	L:A A:(DE) H:A DE+1:DE A:(DE)	77	
+Register-to-memory transfers	HL:(DE)<A> DE+2:DE	34	6	125 18 124 19 18 19	L:A A:(DE) H:A DE+1:DE A:(DE) DE+1:DE	77	
+Register-to-memory transfers	BC:(HL)	24	4	113 35 112 43	C:(HL) HL+1:HL B:(HL) HL-1:HL	77	
+Register-to-memory transfers	BC:(HL)<HL>	19	3	113 35 112	C:(HL) HL+1:HL B:(HL)	78	
+Register-to-memory transfers	BC:(HL) HL+1:HL	19	3	113 35 112	C:(HL) HL+1:HL B:(HL)	78	
+Register-to-memory transfers	BC:(HL) HL+2:HL	24	4	113 35 112 35	C:(HL) HL+1:HL B:(HL) HL+1:HL	78	
+Register-to-memory transfers	DE:(HL)	24	4	115 35 114 43	E:(HL) HL+1:HL D:(HL) HL-1:HL	78	
+Register-to-memory transfers	DE:(HL)<HL>	19	3	115 35 114	E:(HL) HL+1:HL D:(HL)	78	
+Register-to-memory transfers	DE:(HL) HL+1:HL	19	3	115 35 114	E:(HL) HL+1:HL D:(HL)	78	
+Register-to-memory transfers	DE:(HL) HL+2:HL	24	4	115 35 114 35	E:(HL) HL+1:HL D:(HL) HL+1:HL	78	
+Register-to-memory transfers	HL:(HL)<A>	29	5	124 117 35 119 43	H:A L:(HL) HL+1:HL A:(HL) HL-1:HL	78	
+Register-to-memory transfers	HL:(HL)<A,HL>	24	4	124 117 35 119	H:A L:(HL) HL+1:HL A:(HL)	78	
+Register-to-memory transfers	HL:(HL)<A> HL+1:HL	24	4	124 117 35 119	H:A L:(HL) HL+1:HL A:(HL)	78	
+Register-to-memory transfers	HL:(HL)<A> HL+2:HL	29	5	124 117 35 119 35	H:A L:(HL) HL+1:HL A:(HL) HL+1:HL	78	
+Immediate-operand-to-memory transfers	n:(HL)	10	2	54 n	n:(HL)	78	
+Immediate-operand-to-memory transfers	-n:(HL)	10	2	54 -n	-n:(HL)	78	
+Immediate-operand-to-memory transfers	'x':(HL)	10	2	54 120	120:(HL)	78	
+Immediate-operand-to-memory transfers	P(s):(HL)	10	2	54 s	s:(HL)	78	object shows bare s (no *) for a label operand in a 2-byte entry; expansion is s:(HL)
+Immediate-operand-to-memory transfers	P(rel1-rel2):(HL)	10	2	54 (rel1-rel2)	(rel1-rel2):(HL)	79	
+Immediate-operand-to-memory transfers	P(s(offset)):(HL)	10	2	54 (s+offset)	(s+offset):(HL)	79	
+Indexed memory-to-register transfers	offset(HL):A	22	4	205 *'XILA' offset	CALL 'XILA' BP(offset)	79	
+Indexed memory-to-register transfers	offset(HL):B	22	4	205 *'XILB' offset	CALL 'XILB' BP(offset)	79	
+Indexed memory-to-register transfers	offset(HL):C	22	4	205 *'XILC' offset	CALL 'XILC' BP(offset)	79	
+Indexed memory-to-register transfers	offset(HL):D	22	4	205 *'XILD' offset	CALL 'XILD' BP(offset)	79	
+Indexed memory-to-register transfers	offset(HL):E	22	4	205 *'XILE' offset	CALL 'XILE' BP(offset)	79	
+Indexed memory-to-register transfers	offset(HL):H	22	4	205 *'XILH' offset	CALL 'XILH' BP(offset)	79	
+Indexed memory-to-register transfers	offset(HL):L	22	4	205 *'XILL' offset	CALL 'XILL' BP(offset)	79	
+Indexed memory-to-register transfers	offset(HL):BC	22	4	205 *'XILBC' offset	CALL 'XILBC' BP(offset)	79	
+Indexed memory-to-register transfers	offset(HL):DE	22	4	205 *'XILDE' offset	CALL 'XILDE' BP(offset)	79	
+Indexed memory-to-register transfers	offset(HL):HL	22	4	205 *'XILHL' offset	CALL 'XILHL' BP(offset)	79	
+Indexed memory-to-register transfers	offset(H*):A<L>	14	3	46 offset 126	offset:L (HL):A	79	
+Indexed memory-to-register transfers	offset(H*):B<L>	14	3	46 offset 70	offset:L (HL):B	79	
+Indexed memory-to-register transfers	offset(H*):C<L>	14	3	46 offset 78	offset:L (HL):C	79	
+Indexed memory-to-register transfers	offset(H*):D<L>	14	3	46 offset 86	offset:L (HL):D	80	
+Indexed memory-to-register transfers	offset(H*):E<L>	14	3	46 offset 94	offset:L (HL):E	80	
+Indexed memory-to-register transfers	offset(H*):H<L>	14	3	46 offset 102	offset:L (HL):H	80	
+Indexed memory-to-register transfers	offset(H*):L	14	3	46 offset 110	offset:L (HL):L	80	
+Indexed memory-to-register transfers	offset(H*):BC<L>	26	5	46 offset 78 44 70	offset:L (HL):C L+1:L (HL):B	80	
+Indexed memory-to-register transfers	offset(H*):DE<L>	26	5	46 offset 94 44 86	offset:L (HL):E L+1:L (HL):D	80	
+Indexed memory-to-register transfers	offset(H*):HL	51	8	46 offset 213 94 44 86 235 209	offset:L DE:STK (HL):E L+1:L (HL):D DE:HL/HL:DE STK:DE	80	
+Stack operations	HL+SP:HL	10	1	57	HL+SP:HL	80	
+Stack operations	HL:SP	5	1	249	HL:SP	80	
+Stack operations	nn:SP	10	3	49 *nn	nn:SP	80	
+Stack operations	P(s):SP	10	3	49 *s	s:SP	80	
+Stack operations	P(s(offset)):SP	10	3	49 *(s+offset)	(s+offset):SP	80	
+Stack operations	SP+2:SP	10	2	51 51	SP+1:SP SP+1:SP	80	
+Stack operations	SP-4:SP	20	4	59 59 59 59	SP-1:SP SP-1:SP SP-1:SP SP-1:SP	80	
+Stack operations	SP+6:SP	30	6	51 51 51 51 51 51	SP+1:SP SP+1:SP SP+1:SP SP+1:SP SP+1:SP SP+1:SP	80	
+Stack operations	SP:HL	20	4	33 *0 57	0:HL HL+SP:HL	81	
+Stack operations	A:STK	11	1	245	A:STK	81	
+Stack operations	BC:STK	11	1	197	BC:STK	81	
+Stack operations	BC:STK/STK:BC	75	5	227 197 227 193 227	STK:HL/HL:STK BC:STK STK:HL/HL:STK STK:BC STK:HL/HL:STK	81	
+Stack operations	DE:STK	11	1	213	DE:STK	81	
+Stack operations	DE:STK/STK:DE	26	3	235 227 235	DE:HL/HL:DE STK:HL/HL:STK DE:HL/HL:DE	81	
+Stack operations	HL:STK	11	1	229	HL:STK	81	
+Stack operations	HL:STK/STK:HL	18	1	227	STK:HL/HL:STK	81	
+Stack operations	STK:A	10	1	241	STK:A	81	
+Stack operations	STK:BC	10	1	193	STK:BC	81	
+Stack operations	STK:BC/BC:STK	75	5	227 197 227 193 227	STK:HL/HL:STK BC:STK STK:HL/HL:STK STK:BC STK:HL/HL:STK	81	
+Stack operations	STK:DE	10	1	209	STK:DE	81	
+Stack operations	STK:DE/DE:STK	26	3	235 227 235	DE:HL/HL:DE STK:HL/HL:STK DE:HL/HL:DE	81	
+Stack operations	STK:HL	10	1	225	STK:HL	81	
+Stack operations	STK:HL/HL:STK	18	1	227	STK:HL/HL:STK	81	
+Transfers of control	/s0-sn(A)	?	14	205 *'GNJUMP' n *s0 *s1 *s2 *s3 ...	CALL 'GNJUMP' B(n) *s0 *s1 *s2 *s3 ... *sn	82	object code truncated in the listing (ends in '...' or has no closing bracket); object byte count cannot be checked from the printed object code; cycles printed as '?'; variable-length indexed jump table; object is 'CALL GNJUMP' + count n + addresses *s0..*sn, no closing ] printed
+Transfers of control	/s	10	3	195 *s	/s	82	
+Transfers of control	/BC	21	2	197 201	BC:STK RTN	82	
+Transfers of control	/DE	21	2	213 201	DE:STK RTN	82	
+Transfers of control	/HL	5	1	233	/HL	82	
+Transfers of control	CALL(n)	17	3	205 n	CALL(n)	82	object code 205 n is 2 bytes, printed bytes is 3; compare CALL(s) 205 *s = 3 bytes
+Transfers of control	CALL(s)	17	3	205 *s	CALL(s)	82	
+Transfers of control	RTN	10	1	201	RTN	82	
+Transfers of control	/(STK)	10	1	201	RTN	82	
+Logical operations	A**n:A	7	2	230 n	A**n:A	82	
+Logical operations	A**c:A	4	1	161	A**C:A	82	
+Logical operations	A**(HL):A	7	1	166	A**(HL):A	82	
+Logical operations	A+*n:A	7	2	246 n	A+*n:A	82	
+Logical operations	A+*c:A	4	1	177	A+*C:A	82	
+Logical operations	A+*(HL):A	7	1	182	A+*(HL):A	82	
+Logical operations	A-*n:A	7	2	238 n	A-*n:A	83	
+Logical operations	A-*c:A	4	1	169	A-*C:A	83	
+Logical operations	A-*(HL):A	7	1	174	A-*(HL):A	83	
+Logical operations	FC,A>*1:A,FC	4	1	31	FC,A>*1:A,FC	83	
+Logical operations	A>*2:A	8	2	15 15	A>*1:A A>*1:A	83	
+Logical operations	FC,A>*3:A,FC	12	3	31 31 31	FC,A>*1:A,FC FC,A>*1:A,FC FC,A>*1:A,FC	83	
+Logical operations	A>*4:A	16	4	15 15 15 15	A>*1:A A>*1:A A>*1:A A>*1:A	83	
+Logical operations	A,FC<*1:FC,A	4	1	23	A,FC<*1:FC,A	83	
+Logical operations	A<*2:A	8	2	7 7	A<*1:A A<*1:A	83	
+Logical operations	A,FC<*3:FC,A	12	3	23 23 23	A,FC<*1:FC,A A,FC<*1:FC,A A,FC<*1:FC,A	83	
+Logical operations	A<*4:A	16	4	7 7 7 7	A<*1:A A<*1:A A<*1:A A<*1:A	83	
+Division by powers of 2	A/2:A	8	2	183 31	0:FC<F> FC,A>*1:A,FC	83	
+Division by powers of 2	b/2:A	13	3	120 183 31	B:A 0:FC<F> FC,A>*1:A,FC	83	
+Division by powers of 2	b/2:b	39	6	245 120 183 31 71 241	A:STK B:A 0:FC<F> FC,A>*1:A,FC A:B STK:A	83	
+Division by powers of 2	b/2:c	39	6	245 120 183 31 79 241	A:STK B:A 0:FC<F> FC,A>*1:A,FC A:C STK:A	83	
+Division by powers of 2	b/2:(HL)	41	6	245 120 183 31 119 241	A:STK B:A 0:FC<F> FC,A>*1:A,FC A:(HL) STK:A	84	
+Division by powers of 2	(HL)/2:c	41	6	245 126 183 31 79 241	A:STK (HL):A 0:FC<F> FC,A>*1:A,FC A:C STK:A	84	
+Division by powers of 2	(HL)/2:(HL)	43	6	245 126 183 31 119 241	A:STK (HL):A 0:FC<F> FC,A>*1:A,FC A:(HL) STK:A	84	
+Division by powers of 2	b/2:b<A>	18	4	120 183 31 71	B:A 0:FC<F> FC,A>*1:A,FC A:B	84	
+Division by powers of 2	b/2:c<A>	18	4	120 183 31 79	B:A 0:FC<F> FC,A>*1:A,FC A:C	84	
+Division by powers of 2	b/2:(HL)<A>	20	4	120 183 31 119	B:A 0:FC<F> FC,A>*1:A,FC A:(HL)	84	
+Division by powers of 2	(HL)/2:c<A>	20	4	126 183 31 79	(HL):A 0:FC<F> FC,A>*1:A,FC A:C	84	
+Division by powers of 2	(HL)/2:(HL)<A>	22	4	126 183 31 119	(HL):A 0:FC<F> FC,A>*1:A,FC A:(HL)	84	
+Division by powers of 2	bc/2:A	18	4	120 31 121 31	B:A FC,A>*1:A,FC C:A FC,A>*1:A,FC	84	
+Division by powers of 2	bc/2:d<A>	23	5	120 31 121 31 87	B:A FC,A>*1:A,FC C:A FC,A>*1:A,FC A:D	84	
+Division by powers of 2	bc/2:de	53	9	245 183 120 31 87 121 31 95 241	A:STK 0:FC<F> B:A FC,A>*1:A,FC A:D C:A FC,A>*1:A,FC A:E STK:A	84	
+Division by powers of 2	bc/2:de<A>	32	7	183 120 31 87 121 31 95	0:FC<F> B:A FC,A>*1:A,FC A:D C:A FC,A>*1:A,FC A:E	84	
+Division by powers of 2	A/4:A	15	4	31 31 230 63	FC,A>*1:A,FC FC,A>*1:A,FC A**63:A	84	
+Division by powers of 2	b/4:A	20	5	120 31 31 230 63	B:A FC,A>*1:A,FC FC,A>*1:A,FC A**63:A	84	
+Division by powers of 2	b/4:b	46	8	245 120 31 31 230 63 71 241	A:STK B:A FC,A>*1:A,FC FC,A>*1:A,FC A**63:A A:B STK:A	84	
+Division by powers of 2	b/4:c	46	8	245 120 31 31 230 63 79 241	A:STK B:A FC,A>*1:A,FC FC,A>*1:A,FC A**63:A A:C STK:A	84	
+Division by powers of 2	b/4:(HL)	48	8	245 120 31 31 230 63 119 241	A:STK B:A FC,A>*1:A,FC FC,A>*1:A,FC A**63:A A:(HL) STK:A	85	
+Division by powers of 2	(HL)/4:c	48	8	245 126 31 31 230 63 79 241	A:STK (HL):A FC,A>*1:A,FC FC,A>*1:A,FC A**63:A A:C STK:A	85	
+Division by powers of 2	(HL)/4:(HL)	50	8	245 126 31 31 230 63 119 241	A:STK (HL):A FC,A>*1:A,FC FC,A>*1:A,FC A**63:A A:(HL) STK:A	85	
+Division by powers of 2	b/4:b<A>	25	6	120 31 31 230 63 71	B:A FC,A>*1:A,FC FC,A>*1:A,FC A**63:A A:B	85	
+Division by powers of 2	b/4:c<A>	25	6	120 31 31 230 63 79	B:A FC,A>*1:A,FC FC,A>*1:A,FC A**63:A A:C	85	
+Division by powers of 2	b/4:(HL)<A>	27	6	120 31 31 230 63 119	B:A FC,A>*1:A,FC FC,A>*1:A,FC A**63:A A:(HL)	85	
+Division by powers of 2	(HL)/4:c<A>	27	6	126 31 31 230 63 79	(HL):A FC,A>*1:A,FC FC,A>*1:A,FC A**63:A A:C	85	
+Division by powers of 2	(HL)/4:(HL)<A>	29	6	126 31 31 230 63 119	(HL):A FC,A>*1:A,FC FC,A>*1:A,FC A**63:A A:(HL)	85	
+Division by powers of 2	bc/4:A	67	12	197 120 31 71 121 31 79 120 31 1...	BC:STK B:A FC,A>*1:A,FC A:B C:A FC,A>*1:A,FC A:C B:A FC,A>*1:A,FC C:A FC,A>*1:A,FC STK:BC	85	object code truncated in the listing (ends in '...' or has no closing bracket); object byte count cannot be checked from the printed object code
+Division by powers of 2	bc/4:A<de>	46	10	120 31 87 121 31 95 122 31 123 3...	B:A FC,A>*1:A,FC A:D C:A FC,A>*1:A,FC A:E D:A FC,A>*1:A,FC E:A FC,A>*1:A,FC	85	object code truncated in the listing (ends in '...' or has no closing bracket); object byte count cannot be checked from the printed object code
+Division by powers of 2	bc/4:d<A,b>	51	11	120 31 71 121 31 87 120 31 122 3...	B:A FC,A>*1:A,FC A:B C:A FC,A>*1:A,FC A:D B:A FC,A>*1:A,FC D:A FC,A>*1:A,FC A:D	85	object code truncated in the listing (ends in '...' or has no closing bracket); object byte count cannot be checked from the printed object code
+Division by powers of 2	bc/4:(HL)<A,b>	57	11	120 31 71 121 31 119 120 31 126 ...	B:A FC,A>*1:A,FC A:B C:A FC,A>*1:A,FC A:(HL) B:A FC,A>*1:A,FC (HL):A FC,A>*1:A,FC A:(HL)	85	object code truncated in the listing (ends in '...' or has no closing bracket); object byte count cannot be checked from the printed object code
+Division by powers of 2	bc/4:de	85	16	245 183 120 31 87 121 31 95 183 ...	A:STK 0:FC<F> B:A FC,A>*1:A,FC A:D C:A FC,A>*1:A,FC A:E 0:FC<F> D:A FC,A>*1:A,FC A:D E:A FC,A>*1:A,FC A:E STK:A	85	object code truncated in the listing (ends in '...' or has no closing bracket); object byte count cannot be checked from the printed object code
+Division by powers of 2	bc/4:de<A>	64	14	183 120 31 87 121 31 95 183 122 ...	0:FC<F> B:A FC,A>*1:A,FC A:D C:A FC,A>*1:A,FC A:E 0:FC<F> D:A FC,A>*1:A,FC A:D E:A FC,A>*1:A,FC A:E	85	object code truncated in the listing (ends in '...' or has no closing bracket); object byte count cannot be checked from the printed object code
+Incrementing and single-precision addition	A+1:A	5	1	60	A+1:A	86	
+Incrementing and single-precision addition	A+1:A A=0? /loop	15	4	60 202 *loop	A+1:A FZ? /loop	86	
+Incrementing and single-precision addition	A+1:A A/=0? /loop	15	4	60 194 *loop	A+1:A FNZ? /loop	86	
+Incrementing and single-precision addition	A+n:A	7	2	198 n	A+n:A	86	
+Incrementing and single-precision addition	A+1:b	10	2	71 4	A:B B+1:B	86	
+Incrementing and single-precision addition	A+2:b	15	3	71 4 4	A:B B+1:B B+1:B	86	
+Incrementing and single-precision addition	A*2:A	4	1	135	A*2:A	86	
+Incrementing and single-precision addition	A*4:A	8	2	135 135	A*2:A A*2:A	86	
+Incrementing and single-precision addition	A*8:A	12	3	135 135 135	A*2:A A*2:A A*2:A	86	
+Incrementing and single-precision addition	A+c:A	4	1	129	A+C:A	86	
+Incrementing and single-precision addition	A+(HL):A	7	1	134	A+(HL):A	86	
+Incrementing and single-precision addition	A+FC+n:A	7	2	206 n	A+FC+n:A	86	
+Incrementing and single-precision addition	A+FC+c:A	4	1	137	A+FC+C:A	86	
+Incrementing and single-precision addition	A+FC+(HL):A	7	1	142	A+FC+(HL):A	86	
+Incrementing and single-precision addition	b+c:d<A>	14	3	120 129 87	B:A A+C:A A:D	86	
+Incrementing and single-precision addition	b+c:(HL)<A>	16	3	120 129 119	B:A A+C:A A:(HL)	87	
+Incrementing and single-precision addition	b+(HL):d<A>	17	3	120 134 87	B:A A+(HL):A A:D	87	
+Incrementing and single-precision addition	b+(HL):(HL)<A>	19	3	120 134 119	B:A A+(HL):A A:(HL)	87	
+Incrementing and single-precision addition	b+1:b	5	1	4	B+1:B	87	
+Incrementing and single-precision addition	b+1:b b=0? /loop	15	4	4 202 *loop	B+1:B FZ? /loop	87	
+Incrementing and single-precision addition	b+1:b b/=0? /loop	15	4	4 194 *loop	B+1:B FNZ? /loop	87	
+Incrementing and single-precision addition	b+2:b	10	2	4 4	B+1:B B+1:B	87	
+Incrementing and single-precision addition	b+3:b	15	3	4 4 4	B+1:B B+1:B B+1:B	87	
+Incrementing and single-precision addition	c+n:A	12	3	121 198 n	C:A A+n:A	87	
+Incrementing and single-precision addition	c+1:d	10	2	81 20	C:D D+1:D	87	
+Incrementing and single-precision addition	c+2:d	15	3	81 20 20	C:D D+1:D D+1:D	87	
+Incrementing and single-precision addition	(HL)+1:(HL)	10	1	52	(HL)+1:(HL)	87	
+Incrementing and single-precision addition	(HL)+2:(HL)	20	2	52 52	(HL)+1:(HL) (HL)+1:(HL)	87	
+Incrementing and single-precision addition	(HL)+3:(HL)	30	3	52 52 52	(HL)+1:(HL) (HL)+1:(HL) (HL)+1:(HL)	87	
+Incrementing and single-precision addition	(HL)+n:A	14	3	126 198 n	(HL):A A+n:A	87	
+Incrementing and single-precision addition	(HL)+1:c	12	2	78 12	(HL):C C+1:C	87	
+Incrementing and single-precision addition	(HL)+2:c	17	3	78 12 12	(HL):C C+1:C C+1:C	88	
+Incrementing and single-precision addition	(HL)+c:d<A>	16	3	126 129 87	(HL):A A+C:A A:D	88	
+Incrementing and single-precision addition	(HL)+c:(HL)<A>	18	3	126 129 119	(HL):A A+C:A A:(HL)	88	
+Incrementing and single-precision addition	(HL)+(HL):d<A>	19	3	126 134 87	(HL):A A+(HL):A A:D	88	
+Incrementing and single-precision addition	(HL)+(HL):(HL)<A>	21	3	126 134 119	(HL):A A+(HL):A A:(HL)	88	
+Decrementing and single-precision subtraction	A-1:A	5	1	61	A-1:A	88	
+Decrementing and single-precision subtraction	A-1:A A=0? /loop	15	4	61 202 *loop	A-1:A FZ? /loop	88	
+Decrementing and single-precision subtraction	A-1:A A/=0? /loop	15	4	61 194 *loop	A-1:A FNZ? /loop	88	
+Decrementing and single-precision subtraction	A-n:A	7	2	214 n	A-n:A	88	
+Decrementing and single-precision subtraction	A-1:b	10	2	71 5	A:B B-1:B	88	
+Decrementing and single-precision subtraction	A-2:b	15	3	71 5 5	A:B B-1:B B-1:B	88	
+Decrementing and single-precision subtraction	A-c:A	4	1	145	A-C:A	88	
+Decrementing and single-precision subtraction	A-(HL):A	7	1	150	A-(HL):A	88	
+Decrementing and single-precision subtraction	A-FC-n:A	7	2	222 n	A-FC-n:A	88	
+Decrementing and single-precision subtraction	A-FC-c:A	4	1	153	A-FC-C:A	88	
+Decrementing and single-precision subtraction	A-FC-(HL):A	7	1	158	A-FC-(HL):A	89	
+Decrementing and single-precision subtraction	b-1:b	5	1	5	B-1:B	89	
+Decrementing and single-precision subtraction	b-1:b b=0? /loop	15	4	5 202 *loop	B-1:B FZ? /loop	89	
+Decrementing and single-precision subtraction	b-1:b b/=0? /loop	15	4	5 194 *loop	B-1:B FNZ? /loop	89	
+Decrementing and single-precision subtraction	b-2:b	10	2	5 5	B-1:B B-1:B	89	
+Decrementing and single-precision subtraction	b-3:b	15	3	5 5 5	B-1:B B-1:B B-1:B	89	
+Decrementing and single-precision subtraction	c-n:A	12	3	121 214 n	C:A A-n:A	89	
+Decrementing and single-precision subtraction	c-1:d	10	2	81 21	C:D D-1:D	89	listed twice on p89 with identical encoding
+Decrementing and single-precision subtraction	c-2:d	15	3	81 21 21	C:D D-1:D D-1:D	89	listed twice on p89 with identical encoding
+Decrementing and single-precision subtraction	b-c:d<A>	14	3	120 145 87	B:A A-C:A A:D	89	
+Decrementing and single-precision subtraction	b-c:(HL)<A>	16	3	120 145 119	B:A A-C:A A:(HL)	89	
+Decrementing and single-precision subtraction	b-(HL):d<A>	17	3	120 150 87	B:A A-(HL):A A:D	89	
+Decrementing and single-precision subtraction	b-(HL):(HL)<A>	19	3	120 150 119	B:A A-(HL):A A:(HL)	89	
+Decrementing and single-precision subtraction	c-1:d	10	2	81 21	C:D D-1:D	89	listed twice on p89 with identical encoding
+Decrementing and single-precision subtraction	c-2:d	15	3	81 21 21	C:D D-1:D D-1:D	89	listed twice on p89 with identical encoding
+Decrementing and single-precision subtraction	(HL)-1:(HL)	10	1	53	(HL)-1:(HL)	89	
+Decrementing and single-precision subtraction	(HL)-2:(HL)	20	2	53 53	(HL)-1:(HL) (HL)-1:(HL)	90	
+Decrementing and single-precision subtraction	(HL)-3:(HL)	30	3	53 53 53	(HL)-1:(HL) (HL)-1:(HL) (HL)-1:(HL)	90	
+Decrementing and single-precision subtraction	(HL)-n:A	14	3	126 214 n	(HL):A A-n:A	90	
+Decrementing and single-precision subtraction	(HL)-1:c	12	2	78 13	(HL):C C-1:C	90	
+Decrementing and single-precision subtraction	(HL)-2:c	17	3	78 13 13	(HL):C C-1:C C-1:C	90	
+Decrementing and single-precision subtraction	(HL)-c:d<A>	16	3	126 145 87	(HL):A A-C:A A:D	90	
+Decrementing and single-precision subtraction	(HL)-c:(HL)<A>	18	3	126 145 119	(HL):A A-C:A A:(HL)	90	
+Double-precision incrementing and decrementing	A+1:bc	17	4	79 6 0 3	A:C 0:B BC+1:BC	90	
+Double-precision incrementing and decrementing	A+2:de	22	5	95 22 0 19 19	A:E 0:D DE+1:DE DE+1:DE	90	
+Double-precision incrementing and decrementing	A+3:hl	27	6	111 38 0 35 35 35	A:L 0:H HL+1:HL HL+1:HL HL+1:HL	90	
+Double-precision incrementing and decrementing	b+1:bc	17	4	72 6 0 3	B:C 0:B BC+1:BC	90	
+Double-precision incrementing and decrementing	b+2:de	22	5	88 22 0 19 19	B:E 0:D DE+1:DE DE+1:DE	90	
+Double-precision incrementing and decrementing	b+3:hl	27	6	104 38 0 35 35 35	B:L 0:H HL+1:HL HL+1:HL HL+1:HL	90	
+Double-precision incrementing and decrementing	A-1:bc	17	4	79 6 0 11	A:C 0:B BC-1:BC	90	
+Double-precision incrementing and decrementing	A-2:de	22	5	95 22 0 27 27	A:E 0:D DE-1:DE DE-1:DE	90	
+Double-precision incrementing and decrementing	A-3:hl	27	6	111 38 0 43 43 43	A:L 0:H HL-1:HL HL-1:HL HL-1:HL	91	
+Double-precision incrementing and decrementing	b-1:bc	17	4	72 6 0 11	B:C 0:B BC-1:BC	91	
+Double-precision incrementing and decrementing	b-2:de	22	5	88 22 0 27 27	B:E 0:D DE-1:DE DE-1:DE	91	
+Double-precision incrementing and decrementing	b-3:hl	27	6	104 38 0 43 43 43	B:L 0:H HL-1:HL HL-1:HL HL-1:HL	91	
+Double-precision incrementing and decrementing	bc+1:bc	5	1	3	BC+1:BC	91	
+Double-precision incrementing and decrementing	bc+2:de	20	4	80 89 19 19	B:D C:E DE+1:DE DE+1:DE	91	
+Double-precision incrementing and decrementing	bc+3:hl	25	5	96 105 35 35 35	B:H C:L HL+1:HL HL+1:HL HL+1:HL	91	
+Double-precision incrementing and decrementing	bc-1:bc	5	1	11	BC-1:BC	91	
+Double-precision incrementing and decrementing	bc-2:de	20	4	80 89 27 27	B:D C:E DE-1:DE DE-1:DE	91	
+Double-precision incrementing and decrementing	bc-3:hl	25	5	96 105 43 43 43	B:H C:L HL-1:HL HL-1:HL HL-1:HL	91	
+Double-precision incrementing and decrementing	HL+2:HL<DE>	10	2	35 35	HL+1:HL HL+1:HL	91	
+Double-precision incrementing and decrementing	HL-3:HL<DE>	15	3	43 43 43	HL-1:HL HL-1:HL HL-1:HL	91	
+Double-precision incrementing and decrementing	HL+4:HL<BC>	20	4	1 *4 9	4:BC HL+BC:HL	91	
+Double-precision incrementing and decrementing	HL-5:HL<DE>	20	4	17 *-5 25	-5:DE HL+DE:HL	91	
+Double-precision addition and subtraction	b+c:de<A>	30	7	120 129 95 175 206 0 87	B:A A+C:A A:E 0:A A+FC+0:A A:D	91	
+Double-precision addition and subtraction	b+(HL):de<A>	33	7	120 134 95 175 206 0 87	B:A A+(HL):A A:E 0:A A+FC+0:A A:D	92	
+Double-precision addition and subtraction	(HL)+c:de<A>	32	7	126 129 95 175 206 0 87	(HL):A A+C:A A:E 0:A A+FC+0:A A:D	92	
+Double-precision addition and subtraction	(HL)+(HL):de<A>	35	7	126 134 95 175 206 0 87	(HL):A A+(HL):A A:E 0:A A+FC+0:A A:D	92	
+Double-precision addition and subtraction	b-c:de<A>	30	7	120 145 95 175 206 0 87	B:A A-C:A A:E 0:A A+FC+0:A A:D	92	
+Double-precision addition and subtraction	b-(HL):de<A>	33	7	120 150 95 175 206 0 87	B:A A-(HL):A A:E 0:A A+FC+0:A A:D	92	
+Double-precision addition and subtraction	(HL)-c:de<A>	32	7	126 145 95 175 206 0 87	(HL):A A-C:A A:E 0:A A+FC+0:A A:D	92	
+Double-precision addition and subtraction	A+bc:de<A>	26	6	129 95 120 206 0 87	A+C:A A:E B:A A+FC+0:A A:D	92	
+Double-precision addition and subtraction	h+bc:de<A>	31	7	124 129 95 120 206 0 87	H:A A+C:A A:E B:A A+FC+0:A A:D	92	
+Double-precision addition and subtraction	(HL)+bc:de<A>	33	7	126 129 95 120 206 0 87	(HL):A A+C:A A:E B:A A+FC+0:A A:D	92	
+Double-precision addition and subtraction	bc+A:de<A>	26	6	129 95 120 206 0 87	A+C:A A:E B:A A+FC+0:A A:D	92	
+Double-precision addition and subtraction	bc+h:de<A>	31	7	124 129 95 120 206 0 87	H:A A+C:A A:E B:A A+FC+0:A A:D	92	
+Double-precision addition and subtraction	bc+(HL):de<A>	33	7	126 129 95 120 206 0 87	(HL):A A+C:A A:E B:A A+FC+0:A A:D	92	
+Double-precision addition and subtraction	bc-A:de<A>	35	8	47 129 95 120 206 255 87 19	NOT(A):A A+C:A A:E B:A A+FC+255:A A:D DE+1:DE	92	
+Double-precision addition and subtraction	bc-h:de<A>	40	9	124 47 129 95 120 206 255 87 19	H:A NOT(A):A A+C:A A:E B:A A+FC+255:A A:D DE+1:DE	92	
+Double-precision addition and subtraction	bc-(HL):de<A>	42	9	126 47 129 95 120 206 255 87 19	(HL):A NOT(A):A A+C:A A:E B:A A+FC+255:A A:D DE+1:DE	92	
+Double-precision addition and subtraction	bc+A:de	47	8	245 129 95 120 206 0 87 241	A:STK A+C:A A:E B:A A+FC+0:A A:D STK:A	92	
+Double-precision addition and subtraction	bc+h:de	52	9	245 124 129 95 120 206 0 87 241	A:STK H:A A+C:A A:E B:A A+FC+0:A A:D STK:A	93	
+Double-precision addition and subtraction	bc+(HL):de	54	9	245 126 129 95 120 206 0 87 241	A:STK (HL):A A+C:A A:E B:A A+FC+0:A A:D STK:A	93	
+Double-precision addition and subtraction	bc-A:de	56	10	245 47 129 95 120 206 255 87 19 ...	A:STK NOT(A):A A+C:A A:E B:A A+FC+255:A A:D DE+1:DE STK:A	93	object code truncated in the listing (ends in '...' or has no closing bracket); object byte count cannot be checked from the printed object code
+Double-precision addition and subtraction	bc-h:de	61	11	245 124 47 129 95 120 206 255 87...	A:STK H:A NOT(A):A A+C:A A:E B:A A+FC+255:A A:D DE+1:DE STK:A	93	object code truncated in the listing (ends in '...' or has no closing bracket); object byte count cannot be checked from the printed object code
+Double-precision addition and subtraction	bc-(HL):de	63	11	245 126 47 129 95 120 206 255 87...	A:STK (HL):A NOT(A):A A+C:A A:E B:A A+FC+255:A A:D DE+1:DE STK:A	93	object code truncated in the listing (ends in '...' or has no closing bracket); object byte count cannot be checked from the printed object code
+Double-precision addition and subtraction	BC+DE:DE	18	3	235 9 235	DE:HL/HL:DE HL+BC:HL DE:HL/HL:DE	93	
+Double-precision addition and subtraction	BC+DE:HL	20	3	96 105 25	B:H C:L HL+DE:HL	93	
+Double-precision addition and subtraction	BC+HL:DE	24	4	84 93 9 235	H:D L:E HL+BC:HL DE:HL/HL:DE	93	
+Double-precision addition and subtraction	BC+HL:HL	10	1	9	HL+BC:HL	93	
+Double-precision addition and subtraction	DE+BC:DE	18	3	235 9 235	DE:HL/HL:DE HL+BC:HL DE:HL/HL:DE	93	
+Double-precision addition and subtraction	DE+BC:HL	20	3	98 107 9	D:H E:L HL+BC:HL	93	
+Double-precision addition and subtraction	DE+HL:DE	18	3	235 25 235	DE:HL/HL:DE HL+DE:HL DE:HL/HL:DE	93	
+Double-precision addition and subtraction	DE+HL:HL	10	1	25	HL+DE:HL	93	
+Double-precision addition and subtraction	HL+BC:DE	24	4	84 93 9 235	H:D L:E HL+BC:HL DE:HL/HL:DE	93	
+Double-precision addition and subtraction	HL+BC:HL	10	1	9	HL+BC:HL	93	
+Double-precision addition and subtraction	HL+DE:DE	18	3	235 25 235	DE:HL/HL:DE HL+DE:HL DE:HL/HL:DE	93	
+Double-precision addition and subtraction	HL+DE:HL	10	1	25	HL+DE:HL	94	
+Double-precision addition and subtraction	HL*2:HL	10	1	41	HL*2:HL	94	
+Double-precision addition and subtraction	BC+DE:HL<A>	20	3	96 105 25	B:H C:L HL+DE:HL	94	
+Double-precision addition and subtraction	bc-de:hl<A>	28	6	121 147 111 120 154 103	C:A A-E:A A:L B:A A-FC-D:A A:H	94	
+Double-precision addition and subtraction	hl+de:BC<A>	28	6	125 131 79 124 138 71	L:A A+E:A A:C H:A A+FC+D:A A:B	94	
+Double-precision addition and subtraction	hl-de:bc<A>	28	6	125 147 79 124 154 71	L:A A-E:A A:C H:A A-FC-D:A A:B	94	
+Double-precision addition and subtraction	-b:A	14	3	120 47 60	B:A NOT(A):A A+1:A	94	
+Double-precision addition and subtraction	-b:c<A>	19	4	120 47 79 12	B:A NOT(A):A A:C C+1:C	94	
+Double-precision addition and subtraction	-bc:de<A>	33	7	120 47 87 121 47 95 19	B:A NOT(A):A A:D C:A NOT(A):A A:E DE+1:DE	94	
+Carry-flag manipulations	°FC:FC	4	1	63	NOT(FC):FC	94	
+Carry-flag manipulations	NOT(FC):FC	4	1	63	NOT(FC):FC	94	
+Carry-flag manipulations	1:FC	4	1	55	1:FC	94	
+Carry-flag manipulations	0:FC	8	2	55 63	1:FC NOT(FC):FC	94	
+Carry-flag manipulations	0:FC<F>	4	1	183	0:FC<F>	94	
+Carry-flag manipulations	FC,FC,FC,FC,FC,FC,FC,FC:A	4	1	159	FC,FC,FC,FC,FC,FC,FC,FC:A	94	
+Input/output instructions	1:FI	4	1	251	1:FI	95	
+Input/output instructions	0:FI	4	1	243	0:FI	95	
+Input/output instructions	A:PORT(n)	10	2	211 n	A:PORT(n) n	95	
+Input/output instructions	PORT(n):A	10	2	219 n	PORT(n):A n	95	
+Input/output instructions	WAIT	4	1	118	WAIT	95	cycles 4 differs from the 7 given for 'Wait for interrupt' on p67
+Input/output instructions	PAUSE	4	1	0	PAUSE	95	
+Input/output instructions	PAUSE(2)	8	2	0 0	PAUSE PAUSE	95	
+Input/output instructions	PAUSE(3)	12	3	0 0 0	PAUSE PAUSE PAUSE	95	
+Basic flag tests	FZ? /s	10	3	202 *s	FZ? /s	95	
+Basic flag tests	FNZ? /s	10	3	194 *s	FNZ? /s	95	
+Basic flag tests	FSP? /s	10	3	242 *s	FSP? /s	95	
+Basic flag tests	FSM? /s	10	3	250 *s	FSM? /s	95	
+Basic flag tests	FSN? /s	10	3	250 *s	FSM? /s	95	expansion is written with FSM? (FSN? is an alias of FSM?; same code 250)
+Basic flag tests	FC? /s	10	3	218 *s	FC? /s	95	
+Basic flag tests	FNC? /s	10	3	210 *s	FNC? /s	96	
+Basic flag tests	FPE? /s	10	3	234 *s	FPE? /s	96	
+Basic flag tests	FPO? /s	10	3	226 *s	FPO? /s	96	
+Basic flag tests	F(A)Z? /s	14	4	183 202 *s	0:FC<F> FZ? /s	96	
+Basic flag tests	F(A)NZ? /s	14	4	183 194 *s	0:FC<F> FNZ? /s	96	
+Basic flag tests	F(A)SP? /s	14	4	183 242 *s	0:FC<F> FSP? /s	96	
+Basic flag tests	F(A)SM? /s	14	4	183 250 *s	0:FC<F> FSM? /s	96	
+Basic flag tests	F(A)SN? /s	14	4	183 250 *s	0:FC<F> FSM? /s	96	expansion is written with FSM? (FSN? is an alias of FSM?; same code 250)
+Basic flag tests	F(A)PE? /s	14	4	183 234 *s	0:FC<F> FPE? /s	96	
+Basic flag tests	F(A)PO? /s	14	4	183 226 *s	0:FC<F> FPO? /s	96	
+Comparisons to literal operands	A=0? /s	14	4	183 202 *s	0:FC<F> FZ? /s	96	
+Comparisons to literal operands	A<0? /s	17	5	254 0 218 *s	A<=>0 FC? /s	96	unsigned compare with 0 (CPI 0): carry is never set; as printed
+Comparisons to literal operands	A>0? /s	14	4	183 194 *s	0:FC<F> FNZ? /s	96	
+Comparisons to literal operands	A/=0? /s	14	4	183 194 *s	0:FC<F> FNZ? /s	96	
+Comparisons to literal operands	A<=0? /s	17	5	254 1 218 *s	A<=>1 FC? /s	96	
+Comparisons to literal operands	A>=0? /s	17	5	254 0 210 *s	A<=>0 FNC? /s	97	unsigned compare with 0 (CPI 0): carry is never set; as printed
+Comparisons to literal operands	A=128? /s	17	5	254 128 202 *s	A<=>128 FZ? /s	97	
+Comparisons to literal operands	A<128? /s	14	4	183 242 *s	0:FC<F> FSP? /s	97	
+Comparisons to literal operands	A>128? /s	17	5	254 129 210 *s	A<=>129 FNC? /s	97	
+Comparisons to literal operands	A/=128? /s	17	5	254 128 194 *s	A<=>128 FNZ? /s	97	
+Comparisons to literal operands	A<=128? /s	17	5	254 129 218 *s	A<=>129 FC? /s	97	
+Comparisons to literal operands	A>=128? /s	14	4	183 250 *s	0:FC<F> FSM? /s	97	
+Comparisons to literal operands	A=256? /s	17	5	254 256 202 *s	A<=>256 FZ? /s	97	8-bit compare operand 256/257 does not fit in a byte; transcribed as printed
+Comparisons to literal operands	A<256? /s	17	5	254 256 218 *s	A<=>256 FC? /s	97	8-bit compare operand 256/257 does not fit in a byte; transcribed as printed
+Comparisons to literal operands	A>256? /s	17	5	254 257 210 *s	A<=>257 FNC? /s	97	8-bit compare operand 256/257 does not fit in a byte; transcribed as printed
+Comparisons to literal operands	A/=256? /s	17	5	254 256 194 *s	A<=>256 FNZ? /s	97	8-bit compare operand 256/257 does not fit in a byte; transcribed as printed
+Comparisons to literal operands	A<=256? /s	17	5	254 257 218 *s	A<=>257 FC? /s	97	8-bit compare operand 256/257 does not fit in a byte; transcribed as printed
+Comparisons to literal operands	A>=256? /s	17	5	254 256 210 *s	A<=>256 FNC? /s	97	8-bit compare operand 256/257 does not fit in a byte; transcribed as printed
+Comparisons to literal operands	b=0? /s	20	5	4 5 202 *s	B+1:B B-1:B FZ? /s	97	
+Comparisons to literal operands	b/=0? /s	20	5	4 5 194 *s	B+1:B B-1:B FNZ? /s	97	
+Comparisons to literal operands	(HL)=0? /s	30	5	52 53 202 *s	(HL)+1:(HL) (HL)-1:(HL) FZ? /s	97	
+Comparisons to literal operands	(HL)/=0? /s	30	5	52 53 194 *s	(HL)+1:(HL) (HL)-1:(HL) FNZ? /s	98	
+Comparisons to literal operands	bc=0<A>? /s	19	5	120 177 202 *s	B:A A+*C:A FZ? /s	98	
+Comparisons to literal operands	bc/=0<A>? /s	19	5	120 177 194 *s	B:A A+*C:A FNZ? /s	98	
+Register-to-register comparisons	b=c<A>? /s	19	5	120 185 202 *s	B:A A<=>C FZ? /s	98	
+Register-to-register comparisons	b<c<A>? /s	19	5	120 185 218 *s	B:A A<=>C FC? /s	98	
+Register-to-register comparisons	b>c<A>? /s	19	5	121 184 218 *s	C:A A<=>B FC? /s	98	
+Register-to-register comparisons	b/=c<A>? /s	19	5	120 185 194 *s	B:A A<=>C FNZ? /s	98	
+Register-to-register comparisons	b<=c<A>? /s	19	5	121 184 210 *s	C:A A<=>B FNC? /s	98	
+Register-to-register comparisons	b>=c<A>? /s	19	5	120 185 210 *s	B:A A<=>C FNC? /s	98	
+Register-to-register comparisons	bc=de<A>? /s	38	10	120 186 194 *end 121 187 202 *s	B:A A<=>D FZ? (C:A A<=>E FZ? /s)	98	expansion shows FZ? (...) as a nested form; object uses 194 (JNZ) with label *end, which is not a placeholder defined elsewhere
+Register-to-register comparisons	bc<de<A>? /s	28	7	121 147 120 154 218 *s	C:A A-E:A B:A A-FC-D:A FC? /s	98	
+Register-to-register comparisons	bc>de<A>? /s	28	7	123 145 122 152 218 *s	E:A A-C:A D:A A-FC-B:A FC? /s	98	
+Register-to-register comparisons	bc/=de<A>? /s	38	10	120 186 194 *s 121 187 194 *s	B:A A<=>D FNZ? /s C:A A<=>E FNZ? /s	98	
+Register-to-register comparisons	bc<=de<A>? /s	28	7	123 145 122 152 210 *s	E:A A-C:A D:A A-FC-B:A FNC? /s	98	
+Register-to-register comparisons	bc>=de<A>? /s	28	7	121 147 120 154 210 *s	C:A A-E:A B:A A-FC-D:A FNC? /s	98	
+Register-to-register comparisons	(HL)=c<A>? /s	21	5	126 185 202 *s	(HL):A A<=>C FZ? /s	99	
+Register-to-register comparisons	(HL)<c<A>? /s	21	5	126 185 218 *s	(HL):A A<=>C FC? /s	99	
+Register-to-register comparisons	(HL)>c<A>? /s	22	5	121 190 218 *s	C:A A<=>(HL) FC? /s	99	
+Register-to-register comparisons	(HL)/=c<A>? /s	21	5	126 185 194 *s	(HL):A A<=>C FNZ? /s	99	
+Register-to-register comparisons	(HL)<=c<A>? /s	22	5	121 190 210 *s	C:A A<=>(HL) FNC? /s	99	
+Register-to-register comparisons	(HL)>=c<A>? /s	21	5	126 185 210 *s	(HL):A A<=>C FNC? /s	99	
+Register-to-register comparisons	b=(HL)<A>? /s	22	5	120 190 202 *s	B:A A<=>(HL) FZ? /s	99	
+Register-to-register comparisons	b<(HL)<A>? /s	22	5	120 190 218 *s	B:A A<=>(HL) FC? /s	99	
+Register-to-register comparisons	b>(HL)<A>? /s	21	5	126 184 218 *s	(HL):A A<=>B FC? /s	99	
+Register-to-register comparisons	b/=(HL)<A>? /s	22	5	120 190 194 *s	B:A A<=>(HL) FNZ? /s	99	
+Register-to-register comparisons	b<=(HL)<A>? /s	21	5	126 184 210 *s	(HL):A A<=>B FNC? /s	99	
+Register-to-register comparisons	b>=(HL)<A>? /s	22	5	120 190 210 *s	B:A A<=>(HL) FNC? /s	99	

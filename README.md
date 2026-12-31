@@ -20,50 +20,38 @@ emulator (`run-web.bat`).*
 
 ## Components
 
-### `mol80asm` — MOL80 assembler / transpiler (working)
+### `mol80asm` — MOL80 compiler and linker (working)
 
-A Rust crate that lexes, parses, and assembles MOL80 source to Intel 8080 machine code, and
-can transpile it to standard 8080 assembly for cross-checking.
+A Rust crate that compiles MOL/8080, CPT's Machine Oriented Language, as the 1980 MOL80 manual
+defines it (`.kiro/specs/mol80-assembler/`: the scanned manual, its transcription in
+`manual/`, `requirements.md`, and the appendix's 424 instruction forms in
+`instruction-set.tsv`), and links the modules into a memory image.
 
 ```
-cd mol80asm
-cargo test                                   # run the test suite
-cargo run -- examples/sample.mol             # hex listing of assembled bytes
-cargo run -- --asm examples/sample.mol       # transpile to standard 8080 assembly
-cargo run -- --tokens examples/sample.mol    # token stream
-cargo run -- --ast examples/sample.mol       # parsed AST
-cargo run -- --bin out.bin examples/sample.mol   # write a raw binary image
-cargo run -- --entries ../mt/MTDEFS.MOL ../mt/MTVECT.MOL ../mt/MTCORE.MOL ../mt/MTSERV.MOL
-                                             # several modules into one image
+cargo test -p mol80asm                                    # all 424 appendix forms, the listing page, the manual's examples
+cargo run -p mol80asm -- mol80asm/examples/sample.mol     # hex dump of the linked image
+cargo run -p mol80asm -- --list - cpm/bios.mol            # listing: line, (location offset), bytes, symbol table, errors
+cargo run -p mol80asm -- --link cpm/bios.lnk --bin bios.bin cpm/bios.mol
+cargo run -p mol80asm -- --link cpm/bios.lnk --asm - cpm/bios.mol   # as Intel 8080 assembly
+cargo run -p mol80asm -- --obj objdir file.mol            # relocatable object; link .obj files later
+cd mt && cargo run -p mol80asm -- --lib MTLIB.MOL --link mt.lnk --compare ../disk/mem0.bin MTVECT.MOL MTCORE.MOL MTSERV.MOL
 ```
 
-It also accepts the forms on a real MOL80 listing page (`;` before the comment, several
-statements per line, `ENTRY('name')`, `CALL('name')`, push/pop lists, `A/=x?`, `"NAME"`
-equates); see "Forms from the real listing page" in `.kiro/specs/mol80-assembler/requirements.md`.
-`mt/` is the CPT's Multitasking Monitor re-created in that style; it assembles to the same
-bytes as the real program disk (`mt/README.md`).
+The language is the manual's: one `;` ends each line's statements; labels in column 1;
+`NAME==value;` used as `"NAME"`; `16.H` and `1010.B`; `B(...)`, `W(...)`, `P(...)`, `BP(...)`,
+`B.n;` data; `LOCATION(WORK)` and `LOCATION('name',alignment)` storage; `ENTRY('name')`,
+`ENTRY(n)`, `label ENTRY`; `FILE('name')` from a source library; `.[COND]` conditional
+compilation; `TITLE`, `OPTION`, `END`; transfers and chaining, work registers `<A>`,
+pointers `P(label)`, word macros, indexed `offset(HL)` and `offset(H*)`, divide and multiply
+macros, three-register arithmetic, every flag-test spelling, comparisons and compound
+conditionals, `/label0-labeln(A)`. Errors carry the manual's numbers (E101-E122) and recovery.
+The manual doesn't describe the linker, so placement comes from a link script (`*.lnk`,
+see `mol80asm/src/link.rs`). Open points the manual leaves undecided, and how each was
+settled, are at the end of `requirements.md`.
 
-Implemented (the MOL80 "Layer 1" primitives that map one-to-one to 8080 opcodes, plus a few
-multi-instruction forms):
-- Column-oriented source (label field, instruction field, column-based comments)
-- `src:dst` moves, `n:A` / `nn:HL` immediates, MVI/LXI/MOV families
-- ALU ops targeting A (ADD/SUB and the tentative logical spellings `+*`/`-*`/`**`)
-- 16-bit pair ops (INX/DCX/DAD, `HL:SP`=SPHL), `/HL`=PCHL
-- Flag tests and conditional jumps (`Fx=0?/1? /target`)
-- Structured conditional blocks (`cond ? ( ... )`), lowered to compare + branch + label
-- `CALL(target)`, `RTN` (and conditional `Fx=v? RTN`), stack `rp:STK` / `STK:rp`
-- The dual-move exchange `a:b/b:a` (XCHG, or a push/copy/pop expansion)
-- Binary output, hex listing, and standard-8080 transpilation
-
-Every 8080 instruction MOL80 uses now has its scan-confirmed spelling (EI/DI, rotates,
-carry arithmetic, LDAX/STAX, XTHL, RST, conditional calls, NOP/HLT, ...); opcodes MOL80
-never uses are rejected. Placeholder directives (`ORG`/`DB`/`DW`/`DS`, `EQU`, `VAR`) are
-our own convention until the manual confirms the real spellings.
-
-Not yet implemented (awaiting the official MOL80 manual / real source):
-- The MOL80 "Layer 2" macro/expansion set, including the `using` `<reg>` clause and
-  `(HL+offset)` page-aligned array addressing
-- Confirmed directive spellings and radix markers
+All the repo's MOL sources (`cpm/`, `monitor/`, `speaker/`, `mt/`, `mol80asm/examples/`) are
+written this way and build to the same bytes as before; `mt/` matches the real CPT program
+disk byte for byte (`mt/README.md`).
 
 ### CPT 8000/9000 emulator (the real system boots and runs)
 

@@ -1,4 +1,5 @@
        TITLE('MT CORE');
+       FILE('MT DEFS');               Equates (MTLIB.MOL).
 *
 *  The core of the Multitasking Monitor, in segment 1 at 0F72H-12DDH.
 *
@@ -11,7 +12,6 @@
 *
 *  Re-created from the running system; assembles to the same bytes (README.md).
 *
-       LOCATION(0F72.H);
 *
 * ---- MTALLOC (0F72H): THE POOL OF 256-BYTE PAGES.
 *
@@ -30,13 +30,13 @@
 *  Callers pass the size of a page in DE (always PGSIZE); it is not used.
 *  The pool's own resource byte, PLLOCK, is held while it works.
 *
-       ENTRY('MTALLOC');
-MTALLOC
+       ENTRY('MTALLOC CODE');
+MTALLOC ;
        BC,DE,A,HL:STK;
-       PLLOCK:HL 0:A CALL(MTRSRC);    Take the pool.
+       P(PLLOCK):HL 0:A CALL(MTRSRC); Take the pool.
        STK:HL,A;
        A/=3? /PL1;
-       (PLCOUNT):A A:L 0:H /PLRTN;    3: the number of free pages.
+       PLCOUNT:A A:L 0:H /PLRTN;      3: the number of free pages.
 PL1    A<4? /PL3;
        A:STK CALL(BKALLOC);           4 and up: the bank's own pool first.
        0:FC<F> FZ=0? /PL2;
@@ -44,36 +44,36 @@ PL1    A<4? /PL3;
 PL2    STK:A A-4:A;                   It is empty: use the main pool.
 PL3    A-1:A FS=1? /PLGET;
        FZ=0? /PLREL;
-       (PLCOUNT):A A>=6? /PLTAKE;     1: keep a reserve.
+       PLCOUNT:A A>=6? /PLTAKE;       1: keep a reserve.
        1:A /PLRTN;
 *
-PLWAIT PLLOCK:HL 2:A CALL(MTRSRC);    0: none free. Let the other tasks run
+PLWAIT P(PLLOCK):HL 2:A CALL(MTRSRC); 0: none free. Let the other tasks run
        CALL(MTBREAK);                 and look again.
-       PLLOCK:HL 0:A CALL(MTRSRC);
-PLGET  (PLCOUNT):A 0:FC<F>;
+       P(PLLOCK):HL 0:A CALL(MTRSRC);
+PLGET  PLCOUNT:A 0:FC<F>;
        FZ=1? /PLWAIT;
-PLTAKE A-1:A A:(PLCOUNT);             Take the first free page.
-       (PLHEAD):A A:B;
-       (PLMAP):HL A+L:A A:L H:A;
+PLTAKE A-1:A A:PLCOUNT;               Take the first free page.
+       PLHEAD:A A:B;
+       PLMAP:HL A+L:A A:L H:A;
        A+FC+0:A A:H;
-       (HL):A A:(PLHEAD);
+       (HL):A A:PLHEAD;
        0:A A:(HL) A:L B:H /PLRTN;     Its map byte 0 = in use.
 *
 PLREL  H:A 0:FC<F> FS=0? /PLREL1;     2: release.
        CALL(BKREL) /PLDONE;           A bank page.
-PLREL1 (PLFIRST):A A=H? /PLREL2;
+PLREL1 PLFIRST:A A=H? /PLREL2;
        FC=0? /PLDONE;
-PLREL2 (PLLAST):A A<H? /PLDONE;       Not in the pool.
+PLREL2 PLLAST:A A<H? /PLDONE;         Not in the pool.
        H:A A:B;
-       (PLMAP):HL A+L:A A:L H:A;
+       PLMAP:HL A+L:A A:L H:A;
        A+FC+0:A A:H;
        (HL):A 0:FC<F> FZ=0? /PLDONE;  Already free.
-       (PLHEAD):A A:(HL) B:A;
-       A:(PLHEAD);
-       (PLCOUNT):A A+1:A A:(PLCOUNT);
+       PLHEAD:A A:(HL) B:A;
+       A:PLHEAD;
+       PLCOUNT:A A+1:A A:PLCOUNT;
        /PLDONE;
 PLDONE 1:A 0:HL;
-PLRTN  A,HL:STK PLLOCK:HL 2:A;        Free the pool.
+PLRTN  A,HL:STK P(PLLOCK):HL 2:A;     Free the pool.
        CALL(MTRSRC);
        STK:HL,A,DE,BC;
        RTN;
@@ -85,38 +85,38 @@ PLRTN  A,HL:STK PLLOCK:HL 2:A;        Free the pool.
 *                                  +2 its first page   +3 its last page
 *                                  +4 (unused)         +5 free pages
 *
-BKDESC (MTBANKNO):A;                  HL = the running bank's descriptor.
-BKDESC1
-       A/=3? /BKD2 BK3POOL:HL;        (A = a bank number.)
+BKDESC MTBANKNO:A;                    HL = the running bank's descriptor.
+BKDESC1 ;
+       A/=3? /BKD2 P(BK3POOL):HL;     (A = a bank number.)
        RTN;
-BKD2   A/=2? /BKD1 BK2POOL:HL;
+BKD2   A/=2? /BKD1 P(BK2POOL):HL;
        RTN;
-BKD1   BK1POOL:HL;
+BKD1   P(BK1POOL):HL;
        RTN;
 *
-BKALLOC
-       CALL(BKDESC);                  Allocate: A=0, HL=the page; or A=1.
-       (HL+5):A 0:FC<F> FZ=0? /BKA1;
+BKALLOC ;
+       CALL(BKDESC);                  Allocate: A=0, HL=the page, or A=1.
+       5(HL):A 0:FC<F> FZ=0? /BKA1;
        A+1:A;
        RTN;
-BKA1   A-1:A A:(HL+5);
-       (HL+0):DE (DE):A A:C DE+1:DE;
+BKA1   A-1:A A:5(HL);
+       0(HL):DE (DE):A A:C DE+1:DE;
        (DE):A A:B DE-1:DE;
-       BC:(HL+0) DE:HL/HL:DE 0:A;
+       BC:0(HL) DE:HL/HL:DE 0:A;
        RTN;
 *
 BKREL  DE:HL/HL:DE CALL(BKDESC) 0:E;  Release the page in H (now D).
-       (HL+2):A A=D? /BKR1;
+       2(HL):A A=D? /BKR1;
        FC=0? RTN;
-BKR1   (HL+3):A;
+BKR1   3(HL):A;
        A<D? RTN;
-       (HL+0):BC C:A A:(DE) B:A;
+       0(HL):BC C:A A:(DE) B:A;
        DE+1:DE A:(DE) DE-1:DE;
-       DE:(HL+0);
-       (HL+5):A A+1:A A:(HL+5);
+       DE:0(HL);
+       5(HL):A A+1:A A:5(HL);
        RTN;
 *
-BKINIT 3:C 0:E MTBKCFG:HL;            Set up the pools of banks 3, 2 and 1.
+BKINIT 3:C 0:E P(MTBKCFG):HL;         Set up the pools of banks 3, 2 and 1.
 BKI1   (HL):D D:A NOT(A):A A+1:A A:B; D = first page, B = 100H-D = pages.
        HL:STK CALL(BKI2) STK:HL;
        HL-1:HL C-1:C;
@@ -125,14 +125,14 @@ BKI1   (HL):D D:A NOT(A):A A+1:A A:B; D = first page, B = 100H-D = pages.
 BKI2   B+1:B B-1:B;                   No pool for this bank.
        FZ=1? RTN;
        C:A CALL(BKDESC1);
-       B:(HL+5) D:(HL+2);
-       B:A A+D:A A-1:A A:(HL+3);
-       DE:(HL+0);
+       B:5(HL) D:2(HL);
+       B:A A+D:A A-1:A A:3(HL);
+       DE:0(HL);
        0:FI C:A A-1:A;                Link its pages, in that bank.
        A:PORT("BANKPORT");
 BKI3   D:H E:L D+1:D E:(HL) HL+1:HL;
        D:(HL) B-1:B FZ=0? /BKI3;
-       (MTBANKNO):A 0:FC<F>;
+       MTBANKNO:A 0:FC<F>;
        FZ=1? /BKI4 A-1:A;
 BKI4   A:PORT("BANKPORT") 1:FI;
        RTN;
@@ -145,7 +145,7 @@ BKI4   A:PORT("BANKPORT") 1:FI;
 *  next free page, and the last one's is 1. Stops the system (MTPHANG) if fewer
 *  than 5 pages are free.
 *
-       ENTRY('MTPOOL');
+       ENTRY('MTPOOL CODE');
        H:D L:E HL+BC:HL D:B E:C;
        D+1:D;
        E:A NOT(A):A A+1:A A:E;        E = bytes left in the map's page.
@@ -155,17 +155,17 @@ BKI4   A:PORT("BANKPORT") 1:FI;
        A=E? /PS1 FC=1? /PS1;          If the map won't fit, give it a page.
        A-1:A D+1:D;
 PS1    A<5? /MTPHANG;
-       A:E A:(PLCOUNT);
-       H:A A-1:A A:(PLLAST);
-       D:A A:(PLFIRST) A:(PLHEAD);
+       A:E A:PLCOUNT;
+       H:A A-1:A A:PLLAST;
+       D:A A:PLFIRST A:PLHEAD;
        NOT(A):A A+1:A A:L 0FF.H:H;
-       HL+BC:HL HL:(PLMAP);
+       HL+BC:HL HL:PLMAP;
        D:A E-1:E;
 PS2    A+1:A A:(BC) BC+1:BC E-1:E;
        FZ=0? /PS2;
        1:A A:(BC) CALL(BKINIT);
        RTN;
-MTPHANG
+MTPHANG ;
        /MTPHANG;
 *
 *
@@ -175,15 +175,15 @@ MTPHANG
 *  are a ring, served in turn), selects the next task's bank and returns on its
 *  stack. Keeps no registers: a caller saves what it needs.
 *
-       ENTRY('MTBREAK');
-MTBREAK
+       ENTRY('MTBREAK CODE');
+MTBREAK ;
        0:HL HL+SP:HL DE:HL/HL:DE;
-       (MTCUR):HL HL+1:HL;
-       (MTBANKNO):A A:(HL);
+       MTCUR:HL HL+1:HL;
+       MTBANKNO:A A:(HL);
        HL-1:HL D:(HL) HL-1:HL E:(HL);
        HL-1:HL (HL):D HL-1:HL (HL):E;
-       DE:HL/HL:DE HL:(MTCUR);
-       HL+1:HL (HL):A A:(MTBANKNO);
+       DE:HL/HL:DE HL:MTCUR;
+       HL+1:HL (HL):A A:MTBANKNO;
        0:FC<F> FZ=1? /SW1 A-1:A;
 SW1    A:PORT("BANKPORT");
        HL-1:HL (HL):D HL-1:HL (HL):E;
@@ -200,15 +200,15 @@ SW1    A:PORT("BANKPORT");
 *
        ENTRY(7);
        1:FI A,BC,DE,HL:STK;
-       "MTCLOCK":HL (HL)+1:(HL);
+       P(TIMERL):HL (HL)+1:(HL);
        FZ=0? /TK2;
 TK1    HL-1:HL (HL)+1:(HL);
        FZ=1? /TK1;
-TK2    (MTCUR):HL HL+2:HL (HL):A A:B;
+TK2    MTCUR:HL HL+2:HL (HL):A A:B;
        A-1:A FS=0? /TK3;
        HL+1:HL (HL):A HL-1:HL;        Used up: reload the slice.
 TK3    A:(HL);
-       8:HL HL+SP:HL MTSTART:DE;      The interrupted address.
+       8:HL HL+SP:HL P(MTSTART):DE;   The interrupted address.
        (HL):A A-E:A HL+1:HL (HL):A;
        A-FC-D:A FC=1? /TK4;
        80.H:A A:PORT("INTACK") B-1:B;
@@ -228,7 +228,7 @@ TK4    80.H:A A:PORT("INTACK");
 *  A binary semaphore: a task can also wait for another to free a byte that
 *  starts held.
 *
-       ENTRY('MTRESOURCE');
+       ENTRY('MTRESOURCE CODE');
 MTRSRC A/=2? /RS1 0:(HL);
        RTN;
 RS1    BC,DE,HL:STK (HL):B B+1:B;
@@ -247,16 +247,16 @@ RS4    STK:HL,DE,BC;
 *  of the ring, switches to the next task, and releases the task's stack page if
 *  MTSTART allocated it.
 *
-MTEXIT (MTCUR):HL HL-2:HL (HL):D;
+MTEXIT MTCUR:HL HL-2:HL (HL):D;
        HL-1:HL (HL):E HL-1:HL (HL):B;
        HL-1:HL (HL):C;
        B:H C:L HL-2:HL D:(HL);        previous.next = next
        HL-1:HL E:(HL);
        D:H E:L HL-4:HL B:(HL);        next.previous = previous
        HL-1:HL C:(HL);
-       (MTCUR):HL DE:HL/HL:DE;
-       HL:(MTCUR);
-       HL+1:HL (HL):A A:(MTBANKNO);
+       MTCUR:HL DE:HL/HL:DE;
+       HL:MTCUR;
+       HL+1:HL (HL):A A:MTBANKNO;
        0:FC<F> FZ=1? /EX1 A-1:A;
 EX1    A:PORT("BANKPORT");
        HL-1:HL (HL):A HL-1:HL (HL):L;
@@ -270,7 +270,7 @@ EX1    A:PORT("BANKPORT");
 *
 * ---- MTLINK (1222H): PUT BLOCK HL INTO THE RING, AFTER THE RUNNING TASK.
 *
-MTLINK DE:HL/HL:DE (MTCUR):HL HL:STK;
+MTLINK DE:HL/HL:DE MTCUR:HL HL:STK;
        HL-2:HL (HL):B D:(HL) HL-1:HL;
        (HL):C E:(HL);
        B:H C:L HL-4:HL D:(HL);
@@ -283,9 +283,9 @@ MTLINK DE:HL/HL:DE (MTCUR):HL HL:STK;
 *
 * ---- MTBANK (1243H): SELECT BANK A FOR THE RUNNING TASK, RETURN THE OLD ONE.
 *
-       ENTRY('MTBANK');
-       BC:STK A:B (MTBANKNO):A A:C;
-       B:A A:(MTBANKNO);
+       ENTRY('MTBANK CODE');
+       BC:STK A:B MTBANKNO:A A:C;
+       B:A A:MTBANKNO;
        0:FC<F> FZ=1? /BK1 A-1:A;
 BK1    A:PORT("BANKPORT") C:A STK:BC;
        RTN;
@@ -301,16 +301,17 @@ BK1    A:PORT("BANKPORT") C:A STK:BC;
 *  HL as given and DE = its entry point. When its code returns, MTEXIT ends it.
 *  All registers are kept.
 *
-       ENTRY('MTSTART');
-MTSTART
-       HL,DE,BC,A:STK B:A A-*C:A;
+       ENTRY('MTSTART CODE');
+MTSTART ;
+       HL,DE,BC,A:STK B:A A+*C:A;
        FZ=1? CALL(STNEWPG);
        A,BC,HL,DE:STK;
-       0FFF5.H:HL HL+BC:HL MTEXIT:DE; Its stack: MTEXIT,
+       0FFF5.H:HL HL+BC:HL;           Its stack: MTEXIT,
+       P(MTEXIT):DE;
        CALL(STPUT);
        STK:DE CALL(STPUT) STK:DE;     DE, HL,
        CALL(STPUT);
-       STRUN:DE CALL(STPUT);          and STRUN.
+       P(STRUN):DE CALL(STPUT);       and STRUN.
        DE:HL/HL:DE STK:HL,A 0:FC<F>;
        FZ=1? /ST1 1:A;
 ST1    HL-1:HL A:(HL) HL-1:HL;
@@ -318,7 +319,7 @@ ST1    HL-1:HL A:(HL) HL-1:HL;
        STK:A A:STK A<100? /ST2;
        "SLICEMAX":A;
 ST2    HL-1:HL A:(HL) HL-1:HL A:(HL);
-       HL-1:HL (MTBANKNO):A A:(HL);
+       HL-1:HL MTBANKNO:A A:(HL);
        CALL(STPUT) HL+1:HL;
        CALL(MTLINK);
        STK:A,BC,DE,HL;
@@ -334,16 +335,16 @@ STRUN  STK:HL;                        A new task starts here.
 *  A = its time slice.  Builds a control block just below the caller's stack, in
 *  a ring of its own, and returns to the caller on the stack below it.
 *
-       ENTRY('MTINIT');
+       ENTRY('MTINIT CODE');
        STK:DE 0:HL HL+SP:HL;
        HL-1:HL 1:(HL) HL-1:HL;
        "TCBLEN":(HL) HL-1:HL;
        A<100? /IN1 "SLICEMAX":A;
 IN1    A:(HL) HL-1:HL A:(HL) HL-2:HL;
-       HL:(MTCUR) HL:SP SP-1:SP;
+       HL:MTCUR HL:SP SP-1:SP;
        HL,HL:STK DE:HL/HL:DE /HL;
 *
-STNEWPG
+STNEWPG ;
        DE,HL:STK "PGSIZE":DE;
        CALL(MTALLOC) HL+DE:HL H:B;
        L:C STK:HL,DE;
@@ -352,18 +353,26 @@ STNEWPG
 *
 * ---- THE PAGE POOL'S STORAGE (14F0H-1507H).
 *
-       LOCATION(14F0.H);
-PLLOCK BYTE(0);                       The pool's resource byte.
-PLMAP  WORD(0);                       Map address less the first page.
-PLFIRST
-       BYTE(0);                       First page of the pool.
-PLLAST BYTE(0);                       Last page of the pool.
-PLHEAD BYTE(0);                       First free page.
-PLCOUNT
-       BYTE(0);                       Number of free pages.
-BK1POOL
-       BYTE(0,0,0,0,0,0);             Bank pools: banks 0 and 1,
-BK2POOL
-       BYTE(0,0,0,0,0,0);             bank 2,
-BK3POOL
-       BYTE(0,0,0,0,0,0);             and bank 3.
+       LOCATION('MT PAGE POOL');      Placed at 14F0H by the link script.
+PLLOCK B;                             The pool's resource byte.
+PLMAP  W;                             Map address less the first page.
+PLFIRST ;
+       B;                             First page of the pool.
+PLLAST B;                             Last page of the pool.
+PLHEAD B;                             First free page.
+PLCOUNT ;
+       B;                             Number of free pages.
+BK1POOL ;
+       B.6;                           Bank pools: banks 0 and 1,
+BK2POOL ;
+       B.6;                           bank 2,
+BK3POOL ;
+       B.6;                           and bank 3.
+*
+* ---- SHARED STORAGE OF THE MONITOR (MTLIB.MOL).
+*
+       FILE('MT TIMER');
+       FILE('MT TASK');
+       FILE('MT BANK POOLS');
+* ---- End of external files.
+       END;

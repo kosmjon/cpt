@@ -25,12 +25,9 @@ const FREE: u8 = 0;
 const READY: u8 = 1;
 const BLOCKED: u8 = 2;
 
-fn assemble() -> mol80asm::codegen::Assembly {
+fn assemble() -> mol80asm::Image {
     let path = format!("{}/../../monitor/monitor.mol", env!("CARGO_MANIFEST_DIR"));
-    let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {}", path, e));
-    let out = mol80asm::assemble_source(&path, &src);
-    assert!(out.diags.is_empty(), "{}", out.diags.render());
-    out.assembly.expect("monitor should assemble")
+    mol80asm::build_path(&path).unwrap_or_else(|e| panic!("{}", e))
 }
 
 struct Rig {

@@ -2,7 +2,7 @@
 name = "mol80asm"
 version = "0.1.0"
 edition = "2021"
-description = "Assembler/transpiler for CPT Corporation's MOL80 (Machine-Oriented Language for the 8080)"
+description = "Compiler and linker for CPT Corporation's MOL80 (Machine Oriented Language for the 8080), after the 1980 manual"
 
 [[bin]]
 name = "mol80asm"

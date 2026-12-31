@@ -20,41 +20,43 @@
 *  Block number = track*26 + (sector-1) on the 77x26x128 geometry; the boot
 *  sector is block 0.  [VERIFY] which track/sector the real hardware read.
 * ===========================================================================
-DSKSTN    EQU 80
-DSKLO     EQU DSKSTN+1
-DSKHI     EQU DSKSTN+2
-DSKCMD    EQU DSKSTN+3
-DSKDATA   EQU DSKSTN+4
-CMDREAD   EQU 1
-DSKOK     EQU 1
+          TITLE('CPM BOOT ROM');
+          DSKSTN==80;
+          DSKLO=="(DSKSTN+1)";
+          DSKHI=="(DSKSTN+2)";
+          DSKCMD=="(DSKSTN+3)";
+          DSKDATA=="(DSKSTN+4)";
+          CMDREAD==1;
+          DSKOK==1;
 *
-          ORG 0
 *
 *  A stack, high in bank 0, in case the boot sector wants to CALL.
-BOOT      32512:HL
-          HL:SP
+BOOT      32512:HL;
+          HL:SP;
 *
 *  Ask drive 1 for block 0.
-RETRY     0:A
-          A:PORT(DSKSTN)
-          A:PORT(DSKLO)
-          A:PORT(DSKHI)
-          CMDREAD:A
-          A:PORT(DSKCMD)
+RETRY     0:A;
+          A:PORT("DSKSTN");
+          A:PORT("DSKLO");
+          A:PORT("DSKHI");
+          "CMDREAD":A;
+          A:PORT("DSKCMD");
 *
 *  Status bit 0 clear means no media / failed read: try again.
-          PORT(DSKCMD):A
-          A+*DSKOK:A
-          FZ=1? /RETRY
+          PORT("DSKCMD"):A;
+          A**"DSKOK":A;
+          FZ=1? /RETRY;
 *
 *  Stream the 128 bytes of the block to 0100H.
-          256:HL
-          128:B
-RDLOOP    PORT(DSKDATA):A
-          A:(HL)
-          HL+1:HL
-          B-1:B
-          FZ=0? /RDLOOP
+          256:HL;
+          128:B;
+RDLOOP    PORT("DSKDATA"):A;
+          A:(HL);
+          HL+1:HL;
+          B-1:B;
+          FZ=0? /RDLOOP;
 *
-*  Hand over to the boot sector.
-          /256
+*  Hand over to the boot sector: JMP 0100H.  A MOL jump takes a label, and the boot
+*  sector is not part of this program, so the instruction is written as data.
+          B(195) W(256);
+          END;

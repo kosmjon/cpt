@@ -1,4 +1,5 @@
        TITLE('MT SERVICES');
+       FILE('MT DEFS');               Equates (MTLIB.MOL).
 *
 *  Monitor services in segment 2, at 151AH-169BH. They are above MTSTART, so
 *  they can be switched out. They call the core through its jump table
@@ -6,7 +7,6 @@
 *
 *  Re-created from the running system; assembles to the same bytes (README.md).
 *
-       LOCATION(151A.H);
 *
 * ---- MTALERT (151AH): SOUND ALERT NUMBER A ON THE SPEAKER.
 *
@@ -16,16 +16,17 @@
 *  tones, 2 nothing, 3 two short tones (the error beep), 4 a long low tone. All
 *  registers are kept.
 *
-       ENTRY('MTALERT');
+       ENTRY('MTALERT CODE');
        A,BC,DE,HL:STK A:B 1:A;
-       ALLOCK:HL CALL('MTRESOURCE');  Try the alert's resource.
+       P(ALLOCK):HL;                  Try the alert's resource.
+       CALL('MTRESOURCE');
        0:FC<F> FZ=0? /AL1;            Held: drop this alert.
-       B:L 0:A A:B B:C ALTASK:DE;     Start ALTASK: the alert in L,
+       B:L 0:A A:B B:C P(ALTASK):DE;  Start ALTASK: the alert in L,
        CALL('MTSTART');               slice 0, a new stack page.
 AL1    STK:HL,DE,BC,A;
        RTN;
 *
-ALTASK L:B ALTAB-7:HL;                The alert task: play each entry
+ALTASK L:B P(ALTAB(-7)):HL;           The alert task: play each entry
 AT1    7:DE HL+DE:HL;                 for alert B.
 AT2    (HL):A A=0FF.H? /ATEND;
        A/=B? /AT1;
@@ -42,7 +43,7 @@ AT3    (HL):A A:PORT("PITCTL");       Stop the tone.
        A:PORT("PITCT0") HL+1:HL;
        (HL):A A:PORT("PITCT0");
        HL+3:HL /AT2;
-ATEND  2:A ALLOCK:HL;                 Free the resource; the task ends
+ATEND  2:A P(ALLOCK):HL;              Free the resource, the task ends
        CALL('MTRESOURCE');            (MTEXIT).
        RTN;
 *
@@ -51,25 +52,25 @@ ATEND  2:A ALLOCK:HL;                 Free the resource; the task ends
 *  length as hundredths, seconds. Number 99 entries are spare; FF ends the
 *  table.
 *
-ALTAB  BYTE(0,36.H,30.H) WORD(1500);  1333 Hz for 0.05 s.
-       BYTE(5,0);
-       BYTE(1,36.H,30.H) WORD(1000);  2000 Hz for 0.10 s,
-       BYTE(10,0);
-       BYTE(1,36.H,30.H) WORD(2000);  then 1000 Hz for 0.25 s.
-       BYTE(25,0);
-       BYTE(2,0,30.H) WORD(10000);    Silence.
-       BYTE(0,0);
-       BYTE(3,36.H,30.H) WORD(1250);  1600 Hz for 0.10 s,
-       BYTE(10,0);
-       BYTE(3,36.H,30.H) WORD(1500);  then 1333 Hz for 0.10 s.
-       BYTE(10,0);
-       BYTE(4,36.H,30.H) WORD(7813);  256 Hz for 0.25 s.
-       BYTE(25,0);
-       BYTE(99,0,0) WORD(0);
-       BYTE(0,0);
-       BYTE(99,0,0) WORD(0);
-       BYTE(0,0);
-       BYTE(0FF.H);
+ALTAB  B(0,36.H,30.H) W(1500);        1333 Hz for 0.05 s.
+       B(5,0);
+       B(1,36.H,30.H) W(1000);        2000 Hz for 0.10 s,
+       B(10,0);
+       B(1,36.H,30.H) W(2000);        then 1000 Hz for 0.25 s.
+       B(25,0);
+       B(2,0,30.H) W(10000);          Silence.
+       B(0,0);
+       B(3,36.H,30.H) W(1250);        1600 Hz for 0.10 s,
+       B(10,0);
+       B(3,36.H,30.H) W(1500);        then 1333 Hz for 0.10 s.
+       B(10,0);
+       B(4,36.H,30.H) W(7813);        256 Hz for 0.25 s.
+       B(25,0);
+       B(99,0,0) W(0);
+       B(0,0);
+       B(99,0,0) W(0);
+       B(0,0);
+       B(0FF.H);
 *
 *
 * ---- MTTRAP (15C1H): STOP THE SYSTEM.
@@ -78,11 +79,11 @@ ALTAB  BYTE(0,36.H,30.H) WORD(1500);  1333 Hz for 0.05 s.
 *  then loops for ever with interrupts on. A caller may follow the CALL with
 *  bytes that identify the trap: TRPC points at them.
 *
-       ENTRY('MTTRAP');
-       HL:(TRHL) DE:HL/HL:DE;
-       HL:(TRDE) B:H C:L HL:(TRBC);
-       0:HL HL+SP:HL HL:(TRSP);
-       STK:HL HL:(TRPC) A:(TRA);
+       ENTRY('MTTRAP CODE');
+       HL:TRHL DE:HL/HL:DE;
+       HL:TRDE B:H C:L HL:TRBC;
+       0:HL HL+SP:HL HL:TRSP;
+       STK:HL HL:TRPC A:TRA;
 TRHANG /TRHANG;
 *
 *
@@ -98,8 +99,8 @@ TRHANG /TRHANG;
 *  A unit has two flags because it has two tasks that must each see the answer:
 *  2n for the printer driver, 2n+1 for the task feeding it the document.
 *
-       ENTRY('MTSTOP');
-       HL:STK "STOPFLG":HL A+L:A A:L;
+       ENTRY('MTSTOP CODE');
+       HL:STK P(STOPFLG):HL A+L:A A:L;
        H:A A+FC+0:A A:H;
        (HL):A 0:FC<F> FZ=1? /WT3;     No STOP: go on.
        BC,DE:STK;
@@ -117,7 +118,7 @@ WT3    STK:HL;
 *  Lets the other tasks run until that many ticks have passed. All registers are
 *  kept.
 *
-       ENTRY('MTWAIT');
+       ENTRY('MTWAIT CODE');
 MTWAIT A,BC,DE,HL:STK L+1:L L-1:L;
        FZ=0? CALL(BRTICKS);
        H+1:H 100:L /BR2;
@@ -126,22 +127,30 @@ BR2    H-1:H FZ=0? /BR1;
        STK:HL,DE,BC,A;
        RTN;
 *
-BRTICKS
-       HL:STK (MTCLOCK):A A:H;        Wait L ticks (1-255) from now.
+BRTICKS ;
+       HL:STK TIMERL:A A:H;           Wait L ticks (1-255) from now.
 BRT1   HL:STK CALL('MTBREAK');
        STK:HL;
-       (MTCLOCK):A A-H:A A<L? /BRT1;
+       TIMERL:A A-H:A A<L? /BRT1;
        STK:HL;
        RTN;
 *
 *
 * ---- STORAGE (1690H-169BH).
 *
-       LOCATION(1690.H);
-ALLOCK BYTE(0);                       Held while an alert plays.
-TRA    BYTE(0);                       MTTRAP: A,
-TRBC   WORD(0);                       BC,
-TRDE   WORD(0);                       DE,
-TRHL   WORD(0);                       HL,
-TRSP   WORD(0);                       SP (with the return address on it),
-TRPC   WORD(0);                       and the caller's return address.
+       LOCATION('MT SERVICES DATA');  Placed at 1690H by the link
+*                                     script.
+ALLOCK B;                             Held while an alert plays.
+TRA    B;                             MTTRAP: A,
+TRBC   W;                             BC,
+TRDE   W;                             DE,
+TRHL   W;                             HL,
+TRSP   W;                             SP (with the return address on it),
+TRPC   W;                             and the caller's return address.
+*
+* ---- SHARED STORAGE OF THE MONITOR (MTLIB.MOL).
+*
+       FILE('MT TIMER');
+       FILE('MT STOP FLAGS');
+* ---- End of external files.
+       END;

@@ -504,8 +504,9 @@ pool; releasing a page is MTALLOC with another command in A, there was no MT REL
 
 **The source.** `mt/` (at the top of the repository) is the Monitor re-created in MOL80: the
 jump table, 0F72H–12DDH of segment 1 and 151AH–1631H of segment 2, with their storage. It
-assembles with `mol80asm` to exactly the bytes loaded from cpt.img (1,244 bytes), and
-`mt/README.md` describes each routine, the guessed MOL80 spellings, and how to check it.
+compiles with `mol80asm` to exactly the bytes loaded from cpt.img (1,207 bytes of code and
+constants; its variables are storage locations), and `mt/README.md` describes each routine,
+how the source is written, and how to check it.
 
 **Where it is.** Programs reach the Monitor through the fixed jump table in bank 0 at
 0040H–006CH, not by far call (so it can be called from any bank). Its code is in bank 0, in
